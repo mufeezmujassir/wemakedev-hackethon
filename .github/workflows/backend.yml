@@ -1,0 +1,78 @@
+name: Backend CI and SonarQube
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend checks and SonarQube quality gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    env:
+      # Disposable synthetic values satisfy current Settings validation; never use real credentials here.
+      JWT_SECRET: ci-only-jwt-secret-not-for-any-environment-0001
+      INTERNAL_API_TOKEN: ci-only-internal-token-not-for-any-environment-0001
+      APP_ENV: test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/backend/requirements.txt
+
+      - name: Install backend requirements
+        run: python -m pip install -r requirements.txt
+
+      - name: Create isolated SQLite database
+        shell: bash
+        run: |
+          DB_PATH="$(mktemp "${RUNNER_TEMP}/promisegate-ci-XXXXXX.db")"
+          echo "DATABASE_URL=sqlite:///${DB_PATH}" >> "$GITHUB_ENV"
+          echo "PROMISEGATE_CI_DB=${DB_PATH}" >> "$GITHUB_ENV"
+
+      - name: Upgrade temporary SQLite database
+        run: python -m alembic upgrade head
+
+      - name: Seed temporary database twice
+        env:
+          PROMISEGATE_SEED_PASSWORD: ${{ secrets.CI_SEED_PASSWORD }}
+        run: |
+          python -m app.seed
+          python -m app.seed
+
+      - name: Lint backend with Ruff
+        run: python -m ruff check app migrations
+
+      - name: Run backend tests and write coverage XML
+        run: python -m pytest tests --cov=app --cov-report=xml:coverage.xml --cov-report=term-missing
+
+      - name: Set up Java for Sonar scanner
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@v5.2.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: .
+
+      - name: SonarQube quality gate
+        uses: SonarSource/sonarqube-quality-gate-action@v1.2.0
+        timeout-minutes: 5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

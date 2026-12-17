@@ -1,0 +1,35 @@
+# Implementation plan
+
+## Phase 01 — backend foundation
+
+- Record the target architecture, database model, API contracts, security baseline, and staged delivery plan.
+- Add Python 3.12 backend CI that installs the checked-in requirements, runs Ruff and pytest with XML coverage, migrates an isolated SQLite database, runs the synthetic seed, and submits SonarQube analysis and quality-gate verification.
+- Keep project key and organization aligned with the existing Sonar project configuration.
+- Implement the eight persistence entities, initial migration, authentication, tenant-aware APIs, transactional jobs, synthetic seed, and isolated tests.
+
+The checked-in backend now contains the eight ORM entities (`Tenant`, `User`, `Ticket`, `TicketMessage`, `Requirement`, `TestCase`, `AgentJob`, `AuditEvent`), an initial migration, versioned REST routes and internal job lifecycle endpoints, `python -m app.seed`, and API/seed test files. This plan does not assert that any particular test, Ruff, migration, Sonar scan, or quality gate has passed; report observed verification separately. Phase 01 does not implement autonomous Omega execution, actual source-code repair, independent repair verification, or actual cross-customer regression evidence.
+
+## Phase 02 — autonomous investigation and evidence
+
+- Integrate Omega through authenticated internal APIs using verified SDK contracts; do not invent or assume SDK behavior.
+- Implement classification, actual ticket investigation, defect reproduction, and attributable evidence collection.
+- Add customer-aware regression impact analysis against approved requirement versions.
+- Persist durable workflow checkpoints and support bounded retries and crash recovery without holding database transactions open during agent execution.
+
+## Phase 03 — repair and independent verification
+
+- Delegate source modifications to Tirion through a controlled, auditable repair handoff.
+- Verify candidate changes independently against reproduction steps, tests, applicable approved requirements, and cross-customer impact.
+- Require SonarQube quality-gate evidence; retain explicit failure and uncertainty states.
+- Add tests that cover authorization, retries, idempotency, crash recovery, and failed verification.
+
+## Phase 04 — review-ready PR and reporting
+
+- Prepare human-reviewable GitHub pull requests containing source revision and evidence links; never automatically merge or deploy.
+- Generate overnight reports solely from durable observed events and verified test/analysis output.
+- Add operational monitoring, retention and deletion rules, backup/restore validation, and production security/privacy review.
+
+## Release invariants
+
+Never weaken tests or quality gates, change approved requirements without authorization, expose customer data or secrets, fabricate agent activity/results/logs, automatically merge or deploy, or allow unbounded retries. Vortex remains deferred; SonarQube CI verification remains mandatory.
+

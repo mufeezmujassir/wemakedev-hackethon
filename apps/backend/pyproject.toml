@@ -1,0 +1,5 @@
+[tool.ruff.lint]
+# FastAPI uses Depends in parameter defaults by design.
+ignore = ["B008"]
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
