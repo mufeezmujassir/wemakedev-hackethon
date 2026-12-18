@@ -1,0 +1,109 @@
+import { spawn } from "node:child_process";
+import { access, mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import { SqliteOmegaDurableTaskJournalStore, entrypoint, task } from "@future-agi/omega-core";
+import type { BackendClient, Claim, Run } from "./backend.js";
+import type { WorkerConfig } from "./config.js";
+import { createInvestigationAgents } from "./agents.js";
+import { routeTriage, validateEvidence } from "./schemas.js";
+
+export async function revision(config: WorkerConfig): Promise<string | undefined> {
+  try {
+    await access(config.targetRepoPath);
+    const child = spawn("git", ["-C", config.targetRepoPath, "rev-parse", "HEAD"], {
+      shell: false, windowsHide: true, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+    });
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString().slice(0, 100); });
+    const exit = await new Promise<number | null>((done, reject) => {
+      child.on("error", reject);
+      child.on("close", done);
+    });
+    return exit === 0 && /^[a-f0-9]{40,64}\s*$/.test(output) ? output.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function openJournal(config: WorkerConfig) {
+  await mkdir(dirname(config.sqlitePath), { recursive: true });
+  return SqliteOmegaDurableTaskJournalStore.open(config.sqlitePath, { timeoutMs: 5000 });
+}
+
+export async function executeInvestigation(config: WorkerConfig, backend: BackendClient, claim: Claim,
+  journal: SqliteOmegaDurableTaskJournalStore, signal: AbortSignal) {
+  const sourceRevision = await revision(config);
+  const run = await backend.createRun(claim, sourceRevision, config.model.split(":")[0], config.model);
+  if (run.status === "COMPLETED") {
+    await backend.complete(claim, { agent_run_id: run.id, outcome: "ALREADY_FINALIZED" });
+    return run;
+  }
+  const agents = createInvestigationAgents(config, backend, claim, run, signal);
+  const snapshot = run.input_snapshot as { requirements?: Array<{ id: string; version: number }> } | undefined;
+  if (run.recovery_count && snapshot) {
+    const fresh = await backend.context(claim);
+    const versions = (rows: Array<{ id: string; version: number }> = []) => rows.map(row => `${row.id}:${row.version}`).sort().join("|");
+    if (versions(snapshot.requirements) !== versions(fresh.requirements) ||
+        (run.source_revision && run.source_revision !== sourceRevision)) throw new Error("Recovered checkpoint is incompatible with current source or requirements");
+  }
+  let sequence = 0;
+  let contextSnapshot: any;
+  const stage = <T extends object>(key: string, agentName: string, action: () => Promise<T>) => task(key, async () => {
+    const step = await backend.createStep(claim, run, {
+      step_key: key, sequence_number: ++sequence, agent_name: agentName,
+      step_type: agentName === "SYSTEM" ? "VALIDATION" : "AGENT_EXECUTION", input_summary: { stage: key },
+    });
+    const result = await action();
+    await backend.patchStep(claim, step.id, { status: "COMPLETED", output_summary: result });
+    return result;
+  });
+  const contextTask = stage("context-v1", "SYSTEM", async () => backend.context(claim));
+  const triageTask = stage("triage-v1", "TRIAGE_AGENT", async () => {
+    const value = await agents.triage(contextSnapshot);
+    const applicable = new Set<string>((contextSnapshot.requirements ?? []).map((item: { id: string }) => item.id));
+    if ([...value.relevant_requirement_ids, ...value.conflicting_requirement_ids].some(id => !applicable.has(id))) {
+      throw new Error("Triage referenced an inapplicable requirement");
+    }
+    return value;
+  });
+  const investigateTask = stage("investigate-v1", "INVESTIGATION_AGENT", async () => {
+    return agents.investigate({ context: contextSnapshot, source_revision: sourceRevision, allowed_tests: config.allowedTests });
+  });
+  const verifyTask = stage("verify-v1", "VERIFICATION_AGENT", async () => {
+    const evidence = await backend.listEvidence(claim, run);
+    return agents.verify({ evidence, source_revision: sourceRevision });
+  });
+  const finalizeTask = task("finalize-v1", async (outcome: string, details: object) => {
+    const triage = "triage" in details ? details.triage as { clarification_questions?: string[] } : undefined;
+    await backend.patchRun(claim, run, { status: "COMPLETED", current_stage: "FINISHED",
+      result: { outcome, ...details, clarification_question: outcome === "AWAITING_CLARIFICATION" ? triage?.clarification_questions?.[0] : undefined } });
+    await backend.complete(claim, { agent_run_id: run.id, outcome });
+    return { outcome };
+  });
+  const flow = entrypoint({ name: "promisegate-investigation-v1", journal, stateJournal: journal }, async () => {
+    contextSnapshot = await contextTask();
+    const triage = await triageTask();
+    const route = routeTriage(triage);
+    if (route !== "INVESTIGATE") return finalizeTask(route, { triage });
+    if (!sourceRevision || config.allowedTests.length === 0) {
+      return finalizeTask("ESCALATED", { triage, limitation: "MiniERP source or approved reproduction tests unavailable" });
+    }
+    const investigation = await investigateTask();
+    const evidence = await backend.listEvidence(claim, run);
+    const observed = new Set(evidence.map(item => item.id));
+    if (investigation.evidence_ids.some(id => !observed.has(id))) throw new Error("Investigation cited unknown evidence");
+    const verification = await verifyTask();
+    validateEvidence(investigation, verification, observed);
+    const realFailure = evidence.some(item => {
+      const exit = item.exit_code ?? item.actual_result?.exit_code;
+      return item.evidence_type === "TEST_FAILURE" && typeof exit === "number" && exit !== 0 &&
+        item.actual_result?.infrastructure_failure === false && item.actual_result?.timed_out === false &&
+        item.source_revision === sourceRevision;
+    });
+    const ready = verification.recommended_action === "READY_FOR_REPAIR" && realFailure;
+    const outcome = ready ? "READY_FOR_REPAIR" : investigation.reproduction_status === "NOT_REPRODUCED" ? "NOT_REPRODUCED" : "ESCALATED";
+    return finalizeTask(outcome, { triage, investigation, verification, evidence_ids: [...observed] });
+  });
+  await backend.patchRun(claim, run, { status: "RUNNING", current_stage: "CONTEXT_LOADING" });
+  return flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });
+}

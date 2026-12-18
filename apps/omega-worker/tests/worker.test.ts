@@ -1,0 +1,113 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { SqliteOmegaDurableTaskJournalStore, entrypoint, task } from "@future-agi/omega-core";
+import { afterEach, expect, test, vi } from "vitest";
+import { BackendClient } from "../src/backend.js";
+import { loadConfig, projectRoot } from "../src/config.js";
+import { assertContained, readSource, runApprovedTest, safePath } from "../src/safety.js";
+import { routeTriage, triageSchema, validateEvidence } from "../src/schemas.js";
+
+const temp: string[] = [];
+afterEach(async () => { for (const path of temp.splice(0)) await rm(path, { recursive: true, force: true }); });
+async function fixture() {
+  const parent = join(projectRoot, "data");
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(join(parent, "promisegate-worker-test-"));
+  temp.push(root);
+  return root;
+}
+const uuid = () => randomUUID();
+const baseEnv = {
+  INTERNAL_API_TOKEN: "test-only-worker-token-minimum-32-characters",
+  OMEGA_MODEL_API_KEY: "mock-test-only-not-a-live-key", OMEGA_MODEL: "openai:test-model",
+};
+
+test("configuration is root-relative and rejects missing secrets/models", () => {
+  expect(projectRoot.toLowerCase()).toContain("promisegate-ai");
+  expect(loadConfig(baseEnv).targetRepoPath).toBe(join(projectRoot, "examples/minierp"));
+  expect(() => loadConfig({ OMEGA_MODEL: "echo:test" })).toThrow();
+  expect(() => loadConfig({ ...baseEnv, OMEGA_MODEL: "echo:test" })).toThrow();
+});
+
+test("triage routing rejects contradictory LLM instructions", () => {
+  const value = triageSchema.parse({ classification: "BUG", summary: "Reported issue", affected_modules: [],
+    priority_recommendation: "MEDIUM", relevant_requirement_ids: [], conflicting_requirement_ids: [],
+    missing_information: [], clarification_questions: [], investigation_plan: [], decision_summary: "Investigate", recommended_action: "INVESTIGATE" });
+  expect(routeTriage(value)).toBe("INVESTIGATE");
+  expect(routeTriage({ ...value, classification: "FEATURE_REQUEST" })).toBe("ESCALATED");
+  expect(() => triageSchema.parse({ ...value, classification: "FABRICATED" })).toThrow();
+});
+
+test("untrusted or fabricated evidence cannot authorize repair", () => {
+  const investigation = { reproduction_status: "REPRODUCED", summary: "reported", reproduction_steps: [], expected_behavior: "a",
+    observed_behavior: "b", evidence_ids: [uuid()], suspected_root_cause: { summary: "possible", file_paths: [], function_names: [], evidence_ids: [] },
+    potentially_affected_tenant_ids: [], affected_requirement_ids: [], recommended_regression_test_ids: [], proposed_repair_strategy: "review", limitations: [] } as const;
+  const verification = { verification_status: "VERIFIED", reproduction_confirmed: true, root_cause_assessment: "possible",
+    validated_evidence_ids: [...investigation.evidence_ids], rejected_evidence_ids: [], customer_impacts: [], required_regression_test_ids: [],
+    unresolved_questions: [], decision_summary: "review", recommended_action: "READY_FOR_REPAIR" } as const;
+  expect(() => validateEvidence(investigation as any, verification as any, new Set())).toThrow();
+});
+
+test("source reads block traversal, secrets and resolved-path escape", async () => {
+  const root = await fixture();
+  await writeFile(join(root, "good.py"), "stock = 1\n");
+  await writeFile(join(root, ".env"), "SECRET=hidden\n");
+  const config = { ...loadConfig(baseEnv), targetRepoPath: root };
+  expect(await readSource(config, "good.py")).toContain("stock");
+  await expect(safePath(root, "../outside.py")).rejects.toThrow();
+  await expect(readSource(config, ".env")).rejects.toThrow();
+  const outside = await fixture();
+  await writeFile(join(outside, "secret.py"), "not-for-agent");
+  // realpath resolves a link/junction to this outside target before the same containment check.
+  expect(() => assertContained(root, join(outside, "secret.py"))).toThrow("Path not allowed");
+});
+
+test("test runner refuses unapproved selectors before spawning", async () => {
+  const root = await fixture();
+  const config = { ...loadConfig(baseEnv), targetRepoPath: root, allowedTests: ["tests/test_allowed.py"] };
+  await expect(runApprovedTest(config, "tests/test_other.py")).rejects.toThrow("not approved");
+});
+
+test("Omega SQLite task journal replays a completed stage across restart", async () => {
+  const root = await fixture();
+  const db = join(root, "omega.sqlite");
+  let executions = 0;
+  const makeFlow = (journal: SqliteOmegaDurableTaskJournalStore) => {
+    const stage = task("triage-stage", async () => { executions += 1; return { actual: "recorded" }; });
+    return entrypoint({ name: "worker-recovery-test", journal, stateJournal: journal }, async () => stage());
+  };
+  const first = await SqliteOmegaDurableTaskJournalStore.open(db);
+  try {
+    expect(await makeFlow(first).invoke(null, { threadId: "same-run" })).toEqual({ actual: "recorded" });
+  } finally { first.close(); }
+  const second = await SqliteOmegaDurableTaskJournalStore.open(db);
+  try {
+    expect(await makeFlow(second).invoke(null, { threadId: "same-run" })).toEqual({ actual: "recorded" });
+    expect(executions).toBe(1);
+  } finally { second.close(); }
+});
+
+test("backend client attaches worker credential and validates claim payload", async () => {
+  const config = loadConfig(baseEnv);
+  const job = { id: uuid(), ticket_id: uuid(), status: "PENDING", attempt_count: 0, max_attempts: 3 };
+  const response = vi.fn(async (_url: unknown, request: RequestInit) => {
+    expect((request.headers as Record<string, string>)["X-Internal-Token"]).toBe(config.internalToken);
+    return new Response(JSON.stringify({ success: true, data: { ...job, lease_token: uuid(), lease_expires_at: new Date().toISOString(), worker_id: config.workerId } }), { status: 200 });
+  });
+  expect((await new BackendClient(config, response as typeof fetch).claim(job)).id).toBe(job.id);
+  expect(response).toHaveBeenCalledOnce();
+});
+
+test("job context read is fenced by worker and lease headers", async () => {
+  const config = loadConfig(baseEnv);
+  const claim = { id: uuid(), ticket_id: uuid(), lease_token: uuid(), worker_id: config.workerId,
+    lease_expires_at: new Date().toISOString(), status: "CLAIMED", attempt_count: 1, max_attempts: 3 };
+  const transport = vi.fn(async (_url: unknown, options: RequestInit) => {
+    const headers = options.headers as Record<string, string>;
+    expect(headers["X-Worker-ID"]).toBe(config.workerId);
+    expect(headers["X-Lease-Token"]).toBe(claim.lease_token);
+    return new Response(JSON.stringify({ success: true, data: { ticket: { id: claim.ticket_id } } }), { status: 200 });
+  });
+  expect((await new BackendClient(config, transport as typeof fetch).context(claim)).ticket.id).toBe(claim.ticket_id);
+});

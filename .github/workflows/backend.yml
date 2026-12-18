@@ -58,6 +58,25 @@ jobs:
       - name: Run backend tests and write coverage XML
         run: python -m pytest tests --cov=app --cov-report=xml:coverage.xml --cov-report=term-missing
 
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/omega-worker/package-lock.json
+
+      - name: Install Omega worker dependencies
+        working-directory: apps/omega-worker
+        run: npm ci
+
+      - name: Typecheck Omega worker
+        working-directory: apps/omega-worker
+        run: npm run typecheck
+
+      - name: Test Omega worker with LCOV coverage
+        working-directory: apps/omega-worker
+        run: npm run test:coverage
+
       - name: Set up Java for Sonar scanner
         uses: actions/setup-java@v4
         with:

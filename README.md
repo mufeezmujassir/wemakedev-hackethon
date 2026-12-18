@@ -4,7 +4,7 @@
 
 ## Current implementation status
 
-The backend foundation is now implemented beyond a scaffold. It has eight SQLAlchemy entities, an initial Alembic migration, FastAPI routes for authentication, tenants/users, tickets, requirements/test cases and internal jobs, a synthetic seed entry point, and backend API/seed tests. These features are not the full product: Omega-driven autonomous investigation, reproducible defect evidence, cross-customer regression analysis, Tirion repair dispatch, independent candidate verification, pull-request generation, and overnight reporting remain future work. See [Implementation plan](docs/IMPLEMENTATION_PLAN.md) for boundaries and next steps.
+The backend foundation is implemented: eight SQLAlchemy entities, an initial Alembic migration, FastAPI routes for authentication, tenants/users, tickets, requirements/test cases, and internal jobs, a synthetic seed entry point, and backend API/seed tests. The Omega worker now has an authenticated leased-job loop, durable task journaling, evidence recording, and read-only investigation tools. This is not the complete product: the configured MiniERP target is absent (`examples/minierp` does not exist; `examples/tenant-erp` is empty), so no target defect reproduction is available. Tirion repair dispatch, candidate changes, independent candidate verification, candidate-specific quality evidence, PR generation, and overnight reporting remain pending. See [Implementation plan](docs/IMPLEMENTATION_PLAN.md) for boundaries and next steps.
 
 ## Repository layout
 
@@ -36,13 +36,15 @@ The seed is synthetic demonstration data; see [Security](docs/SECURITY.md). The 
 
 ## Quality and CI
 
-The GitHub Actions workflow installs `apps/backend/requirements.txt` with Python 3.12, migrates a temporary SQLite database, runs `python -m app.seed` and pytest with XML coverage, runs Ruff, submits SonarQube Cloud analysis, and checks the quality gate. Configure `SONAR_TOKEN` and `CI_SEED_PASSWORD` as repository secrets; no credentials are stored in the repository. `CI_SEED_PASSWORD` is used only for synthetic seed data. This documentation makes no claim that CI, tests, or a Sonar quality gate have passed.
-
-The current workflow produces backend Python coverage only. Frontend and Omega worker LCOV reports are not produced or referenced yet.
+GitHub Actions installs backend dependencies with Python 3.12, migrates a temporary SQLite database, runs the synthetic seed, backend pytest coverage and Ruff, then installs the Omega worker on Node 24 and runs TypeScript typecheck plus Vitest coverage. SonarQube Cloud receives backend XML and worker LCOV coverage, then the workflow checks the quality gate. Configure `SONAR_TOKEN` and `CI_SEED_PASSWORD` as repository secrets; no credentials are stored in the repository. `CI_SEED_PASSWORD` is used only for synthetic seed data. This describes configured checks only; it does not claim that CI, tests, or a Sonar quality gate have passed. Local Windows commands use the root `.venv` and `npm.cmd`; Docker/WSL are not required.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Phase 03 architecture](docs/PHASE_03_ARCHITECTURE.md)
+- [Agent workflow](docs/AGENT_WORKFLOW.md)
+- [Agent tools](docs/AGENT_TOOLS.md)
+- [Phase 03 verification](docs/PHASE_03_VERIFICATION.md)
 - [Database schema](docs/DATABASE_SCHEMA.md)
 - [API reference](docs/API_REFERENCE.md)
 - [Security](docs/SECURITY.md)

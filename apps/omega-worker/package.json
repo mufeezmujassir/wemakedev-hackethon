@@ -3,8 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx quickstart.ts",
+    "start": "tsx src/index.ts",
+    "start:scaffold": "tsx quickstart.ts",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit",
     "validate": "omega validate --spec omega.agent.json --json",
     "workflow": "omega workflow run omega.workflow.json --input \"hello\" --json",
     "framework": "omega framework check .omega/framework/*/omega.framework.json --json",
@@ -12,12 +17,15 @@
     "prepack": "npm run check:scaffold"
   },
   "dependencies": {
-    "@future-agi/omega-core": "1.4.2"
+    "@future-agi/omega-core": "1.4.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.21",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsx": "^4.19.4",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "esbuild@0.28.2": true

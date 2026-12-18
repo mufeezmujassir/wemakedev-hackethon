@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 
 from app.models import AgentJob, Requirement, Tenant, TestCase, Ticket, User
 from app.seed.seed import seed_database
-from app.models.entities import TestCase as TestCaseModel
+
 
 def counts(db):
     return tuple(db.scalar(select(func.count()).select_from(model)) for model in

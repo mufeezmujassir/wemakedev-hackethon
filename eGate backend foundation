@@ -1,0 +1,115 @@
+ .github/workflows/backend.yml                      |   78 [32m+[m
+ .gitignore                                         |   37 [32m+[m
+ AGENTS.md                                          |   65 [32m+[m
+ README.md                                          |   51 [32m+[m
+ alembic.ini                                        |  149 [32m+[m
+ apps/backend/alembic.ini                           |  149 [32m+[m
+ apps/backend/app/__init__.py                       |    0
+ apps/backend/app/api/__init__.py                   |    0
+ apps/backend/app/api/common.py                     |   43 [32m+[m
+ apps/backend/app/api/dependencies.py               |   66 [32m+[m
+ apps/backend/app/api/routes/auth.py                |   36 [32m+[m
+ apps/backend/app/api/routes/health.py              |   22 [32m+[m
+ apps/backend/app/api/routes/internal.py            |   74 [32m+[m
+ apps/backend/app/api/routes/requirements.py        |   66 [32m+[m
+ apps/backend/app/api/routes/tenants.py             |   59 [32m+[m
+ apps/backend/app/api/routes/test_cases.py          |   75 [32m+[m
+ apps/backend/app/api/routes/tickets.py             |   66 [32m+[m
+ apps/backend/app/api/routes/users.py               |   66 [32m+[m
+ apps/backend/app/core/__init__.py                  |    0
+ apps/backend/app/core/config.py                    |   41 [32m+[m
+ apps/backend/app/core/database.py                  |   37 [32m+[m
+ apps/backend/app/core/exceptions.py                |   43 [32m+[m
+ apps/backend/app/core/security.py                  |   38 [32m+[m
+ apps/backend/app/integrations/__init__.py          |    0
+ apps/backend/app/main.py                           |   55 [32m+[m
+ apps/backend/app/models/__init__.preexisting_empty |    0
+ apps/backend/app/models/__init__.py                |   14 [32m+[m
+ apps/backend/app/models/entities.py                |  358 [32m+[m
+ apps/backend/app/repositories/__init__.py          |    0
+ apps/backend/app/repositories/work_items.py        |   25 [32m+[m
+ apps/backend/app/schemas/__init__.py               |    0
+ apps/backend/app/schemas/requests.py               |  142 [32m+[m
+ apps/backend/app/seed/__init__.py                  |    1 [32m+[m
+ apps/backend/app/seed/__main__.py                  |   24 [32m+[m
+ apps/backend/app/seed/seed.py                      |  155 [32m+[m
+ apps/backend/app/services/__init__.py              |    0
+ apps/backend/app/services/workflows.py             |  226 [32m+[m
+ apps/backend/migrations/README                     |    1 [32m+[m
+ apps/backend/migrations/env.py                     |   74 [32m+[m
+ apps/backend/migrations/script.py.mako             |   28 [32m+[m
+ .../versions/20260401_01_initial_schema.py         |  308 [32m+[m
+ apps/backend/pyproject.toml                        |    5 [32m+[m
+ apps/backend/requirements.txt                      |   89 [32m+[m
+ apps/backend/tests/conftest.py                     |   56 [32m+[m
+ apps/backend/tests/test_api.py                     |  219 [32m+[m
+ apps/backend/tests/test_core.py                    |   26 [32m+[m
+ apps/backend/tests/test_seed.py                    |   23 [32m+[m
+ apps/frontend/.gitignore                           |   24 [32m+[m
+ apps/frontend/README.md                            |   75 [32m+[m
+ apps/frontend/components.json                      |   25 [32m+[m
+ apps/frontend/eslint.config.js                     |   22 [32m+[m
+ apps/frontend/index.html                           |   13 [32m+[m
+ apps/frontend/package-lock.json                    | 7454 [32m++++++++++++++++++++[m
+ apps/frontend/package.json                         |   57 [32m+[m
+ apps/frontend/public/favicon.svg                   |    1 [32m+[m
+ apps/frontend/public/icons.svg                     |   24 [32m+[m
+ apps/frontend/src/App.css                          |  184 [32m+[m
+ apps/frontend/src/App.tsx                          |  122 [32m+[m
+ apps/frontend/src/assets/hero.png                  |  Bin [31m0[m -> [32m13057[m bytes
+ apps/frontend/src/assets/react.svg                 |    1 [32m+[m
+ apps/frontend/src/assets/vite.svg                  |    1 [32m+[m
+ apps/frontend/src/components/ui/avatar.tsx         |  108 [32m+[m
+ apps/frontend/src/components/ui/badge.tsx          |   51 [32m+[m
+ apps/frontend/src/components/ui/button.tsx         |   57 [32m+[m
+ apps/frontend/src/components/ui/card.tsx           |  102 [32m+[m
+ apps/frontend/src/components/ui/dialog.tsx         |  155 [32m+[m
+ apps/frontend/src/components/ui/dropdown-menu.tsx  |  267 [32m+[m
+ apps/frontend/src/components/ui/input.tsx          |   19 [32m+[m
+ apps/frontend/src/components/ui/progress.tsx       |   80 [32m+[m
+ apps/frontend/src/components/ui/scroll-area.tsx    |   52 [32m+[m
+ apps/frontend/src/components/ui/select.tsx         |  200 [32m+[m
+ apps/frontend/src/components/ui/separator.tsx      |   24 [32m+[m
+ apps/frontend/src/components/ui/sheet.tsx          |  135 [32m+[m
+ apps/frontend/src/components/ui/sidebar.tsx        |  721 [32m++[m
+ apps/frontend/src/components/ui/skeleton.tsx       |   13 [32m+[m
+ apps/frontend/src/components/ui/sonner.tsx         |   49 [32m+[m
+ apps/frontend/src/components/ui/table.tsx          |  113 [32m+[m
+ apps/frontend/src/components/ui/tabs.tsx           |   79 [32m+[m
+ apps/frontend/src/components/ui/textarea.tsx       |   17 [32m+[m
+ apps/frontend/src/components/ui/tooltip.tsx        |   63 [32m+[m
+ apps/frontend/src/hooks/use-mobile.ts              |   19 [32m+[m
+ apps/frontend/src/index.css                        |  130 [32m+[m
+ apps/frontend/src/lib/utils.ts                     |    1 [32m+[m
+ apps/frontend/src/main.tsx                         |   10 [32m+[m
+ apps/frontend/tsconfig.app.json                    |   29 [32m+[m
+ apps/frontend/tsconfig.json                        |   12 [32m+[m
+ apps/frontend/tsconfig.node.json                   |   23 [32m+[m
+ apps/frontend/vite.config.ts                       |   17 [32m+[m
+ apps/omega-worker/.env.example                     |   12 [32m+[m
+ apps/omega-worker/.gitignore                       |    7 [32m+[m
+ apps/omega-worker/AGENTS.md                        |   53 [32m+[m
+ apps/omega-worker/README.md                        |   86 [32m+[m
+ apps/omega-worker/omega.agent.json                 |  285 [32m+[m
+ apps/omega-worker/omega.blueprint.json             |  450 [32m++[m
+ apps/omega-worker/omega.capabilities.json          |  124 [32m+[m
+ apps/omega-worker/omega.eval.json                  |  241 [32m+[m
+ apps/omega-worker/omega.simulation.json            |  178 [32m+[m
+ apps/omega-worker/omega.workflow.json              |  205 [32m+[m
+ apps/omega-worker/package-lock.json                |  588 [32m++[m
+ apps/omega-worker/package.json                     |   25 [32m+[m
+ apps/omega-worker/quickstart.ts                    |   28 [32m+[m
+ apps/omega-worker/scripts/check-scaffold.ts        |   27 [32m+[m
+ apps/omega-worker/skills.ts                        |   14 [32m+[m
+ apps/omega-worker/tools.ts                         |  128 [32m+[m
+ apps/omega-worker/tsconfig.json                    |   19 [32m+[m
+ docs/API_REFERENCE.md                              |   88 [32m+[m
+ docs/ARCHITECTURE.md                               |   44 [32m+[m
+ docs/DATABASE_SCHEMA.md                            |   57 [32m+[m
+ docs/IMPLEMENTATION_PLAN.md                        |   35 [32m+[m
+ docs/SECURITY.md                                   |   32 [32m+[m
+ migrations/README                                  |    1 [32m+[m
+ migrations/env.py                                  |   78 [32m+[m
+ migrations/script.py.mako                          |   28 [32m+[m
+ sonar-project.properties                           |   14 [32m+[m
+ 114 files changed, 16486 insertions(+)

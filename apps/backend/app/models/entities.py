@@ -324,6 +324,113 @@ class AgentJob(TimestampMixin, Base):
 
     ticket: Mapped[Ticket] = relationship(back_populates="agent_jobs")
     audit_events: Mapped[list[AuditEvent]] = relationship(back_populates="job")
+    runs: Mapped[list[AgentRun]] = relationship(back_populates="job")
+
+
+RUN_STATUS = enum_type("run_status", "PENDING", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED", "CANCELLED")
+RUN_STAGE = enum_type("run_stage", "CONTEXT_LOADING", "TRIAGE", "INVESTIGATION", "VERIFICATION", "FINALIZING", "FINISHED")
+STEP_STATUS = enum_type("step_status", "PENDING", "RUNNING", "COMPLETED", "FAILED", "INTERRUPTED", "CANCELLED")
+
+
+class AgentRun(TimestampMixin, Base):
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        UniqueConstraint("job_id", "run_number"),
+        CheckConstraint("run_number > 0 AND recovery_count >= 0 AND total_steps >= 0 AND input_tokens >= 0 AND output_tokens >= 0", name="valid_counters"),
+        Index("ix_agent_runs_job_active", "job_id", unique=True,
+              sqlite_where=text("status IN ('PENDING', 'RUNNING')"),
+              postgresql_where=text("status IN ('PENDING', 'RUNNING')")),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("agent_jobs.id", ondelete="RESTRICT"), nullable=False)
+    run_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    recovery_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    total_steps: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    worker_id: Mapped[str] = mapped_column(String(150), nullable=False)
+    lease_token: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(RUN_STATUS, nullable=False, default="PENDING", server_default="PENDING")
+    current_stage: Mapped[str] = mapped_column(RUN_STAGE, nullable=False, default="CONTEXT_LOADING", server_default="CONTEXT_LOADING")
+    input_snapshot: Mapped[dict] = mapped_column(JSON(none_as_null=True), nullable=False)
+    result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    source_revision: Mapped[str | None] = mapped_column(String(120))
+    provider: Mapped[str | None] = mapped_column(String(120))
+    model: Mapped[str | None] = mapped_column(String(120))
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    job: Mapped[AgentJob] = relationship(back_populates="runs")
+    steps: Mapped[list[AgentExecutionStep]] = relationship(back_populates="run")
+    evidence: Mapped[list[InvestigationEvidence]] = relationship(back_populates="run")
+
+
+class AgentExecutionStep(TimestampMixin, Base):
+    __tablename__ = "agent_execution_steps"
+    __table_args__ = (
+        UniqueConstraint("run_id", "step_key", "attempt_number"),
+        CheckConstraint("attempt_number > 0 AND sequence_number > 0 AND duration_ms >= 0 AND input_tokens >= 0 AND output_tokens >= 0", name="valid_counters"),
+        Index("ix_agent_execution_steps_run_sequence", "run_id", "sequence_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("agent_runs.id", ondelete="RESTRICT"), nullable=False)
+    step_key: Mapped[str] = mapped_column(String(150), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    agent_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    step_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(STEP_STATUS, nullable=False, default="PENDING", server_default="PENDING")
+    input_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    output_summary: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    validation_errors: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    summary: Mapped[str | None] = mapped_column(String(2000))
+    validation: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    checkpoint_reference: Mapped[str | None] = mapped_column(String(512))
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    run: Mapped[AgentRun] = relationship(back_populates="steps")
+    evidence: Mapped[list[InvestigationEvidence]] = relationship(back_populates="step")
+
+
+class InvestigationEvidence(Base):
+    __tablename__ = "investigation_evidence"
+    __table_args__ = (UniqueConstraint("run_id", "evidence_key"),
+                      CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="valid_duration"),
+                      Index("ix_investigation_evidence_run_created", "run_id", "created_at"))
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("agent_runs.id", ondelete="RESTRICT"), nullable=False)
+    step_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("agent_execution_steps.id", ondelete="RESTRICT"))
+    requirement_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("requirements.id", ondelete="RESTRICT"))
+    test_case_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("test_cases.id", ondelete="RESTRICT"))
+    evidence_key: Mapped[str] = mapped_column(String(150), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(250))
+    summary: Mapped[str] = mapped_column(String(2000), nullable=False)
+    tool_name: Mapped[str | None] = mapped_column(String(150))
+    tool_arguments: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    stdout: Mapped[str | None] = mapped_column(String(4000))
+    stderr: Mapped[str | None] = mapped_column(String(4000))
+    source_revision: Mapped[str | None] = mapped_column(String(120))
+    source_reference: Mapped[str | None] = mapped_column(String(512))
+    actual_result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    content: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    exit_code: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON(none_as_null=True), nullable=False, default=dict)
+    collected_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, server_default=func.current_timestamp())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, server_default=func.current_timestamp())
+    run: Mapped[AgentRun] = relationship(back_populates="evidence")
+    step: Mapped[AgentExecutionStep | None] = relationship(back_populates="evidence")
+    requirement: Mapped[Requirement | None] = relationship()
+    test_case: Mapped[TestCase | None] = relationship()
 
 
 class AuditEvent(Base):
