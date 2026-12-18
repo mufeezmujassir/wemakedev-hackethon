@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import (
     agent_runs,
     auth,
+    commercial,
     health,
     internal,
     requirements,
@@ -45,7 +46,7 @@ async def correlation(request: Request, call_next):
 install_handlers(app)
 app.include_router(health.router, prefix="/api/v1", tags=["health"])
 app.add_api_route("/api/health", health.health, methods=["GET"], tags=["health"])
-for router in (auth.router, tenants.router, users.router, tickets.router, requirements.router, test_cases.router, internal.router):
+for router in (auth.router, tenants.router, users.router, tickets.router, requirements.router, test_cases.router, internal.router, commercial.router):
     app.include_router(router, prefix="/api/v1")
 for router in (agent_runs.internal, agent_runs.review, agent_runs.ticket_review):
     app.include_router(router, prefix="/api/v1")

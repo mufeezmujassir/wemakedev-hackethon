@@ -1,43 +1,52 @@
-# Omega Worker
+# PromiseGate Omega Worker
 
-PromiseGate's worker uses `@future-agi/omega-core` 1.4.2 and Node.js 24. It polls the FastAPI internal API for leased jobs, checkpoints Omega workflow tasks in a local SQLite journal, and records runs, steps, and evidence in the backend. The operational workflow is in `src/`; `omega.agent.json`, `omega.capabilities.json`, `omega.workflow.json`, and `tools.ts` also include generated scaffold material and must not be confused with implemented integrations.
+The worker is an independent Node.js 24 process that polls the existing PromiseGate `AgentJob` queue, claims one leased job at a time, and runs a durable Omega investigation. It does not write the PromiseGate or MiniERP SQLite databases directly. All application state is written through authenticated FastAPI worker APIs.
 
-## Requirements and install
+## Implemented runtime
 
-- Node.js 24 (native Windows installation is supported).
-- FastAPI reachable at `BACKEND_BASE_URL`.
-- A valid `INTERNAL_API_TOKEN` matching the backend configuration.
-- A real provider/model and provider credential. No live model result is claimed by repository tests or this guide.
-- A valid target repository and explicit allowlist of approved test selectors for reproduction. The default `examples/minierp` is currently absent; `examples/tenant-erp` is empty.
+- Direct dependency: `@future-agi/omega-core@1.4.2`.
+- Genuine Omega APIs used: `createProviderFromModel`, `createOmega`, `agent`, `tool`, `runJson`, `entrypoint`, `task`, and `SqliteOmegaDurableTaskJournalStore`.
+- Specialists: `TRIAGE_AGENT`, `INVESTIGATION_AGENT`, and `VERIFICATION_AGENT`.
+- Tools: bounded MiniERP source reads and allowlisted Pytest selectors in isolated temporary databases.
+- Application persistence: backend `agent_runs`, `agent_execution_steps`, and `investigation_evidence` tables.
+- Framework checkpoint persistence: Omega's SQLite durable-task journal at `OMEGA_SQLITE_PATH`.
+- Operational logs: JSONL events under `runs/`, one file per worker ID.
 
-From PowerShell at the repository root:
+The model provider is selected with `OMEGA_MODEL=vendor:model` or `LLM_PROVIDER` plus `LLM_MODEL`. For compatibility with the existing root project environment, `MODEL_PROVIDER`, `MODEL_NAME`, `MODEL_API_KEY`, and `BACKEND_URL` are accepted aliases. `OMEGA_MODEL_API_KEY` is required. The worker rejects missing credentials and the `echo:` model for investigation runs. Repository tests use mocked transport and local Omega journal behavior; they do not claim live model execution.
+
+## Configuration
+
+Copy `apps/omega-worker/.env.example` into the ignored repository-root `.env` or set the variables in the process environment. Never commit credentials.
+
+Required values:
+
+- `INTERNAL_API_TOKEN`: the PromiseGate worker token, at least 32 characters and separate from the MiniERP support token.
+- `OMEGA_MODEL_API_KEY` and a real `OMEGA_MODEL` or provider/model pair.
+- `OMEGA_ALLOWED_TESTS`: comma-separated exact trusted selectors, for example `tests/reproduction/test_invoice_defect.py::test_invoice_total_with_multiple_quantities`.
+
+Defaults use the actual case-sensitive target path `examples/MiniERP` and Windows Python path `.venv/Scripts/python.exe`. The isolated test runner sets `MINIERP_DATABASE_URL` to a disposable SQLite database, never the development database.
+
+## Windows commands
+
+From the repository root:
 
 ```powershell
 npm.cmd --prefix apps\omega-worker ci
 npm.cmd --prefix apps\omega-worker run typecheck
-npm.cmd --prefix apps\omega-worker run test:coverage
+npm.cmd --prefix apps\omega-worker run test
+npm.cmd --prefix apps\omega-worker run coverage
+npm.cmd --prefix apps\omega-worker run build
+npm.cmd --prefix apps\omega-worker run dev
 ```
 
-No Docker or WSL is required. The app reads the ignored repository-root `.env`; copy `.env.example` there and supply real values through a secret manager or local secure shell environment. Never commit secrets.
+`dev` and `start` run `tsx src/index.ts`; `typecheck` and `build` run `tsc --noEmit`. The worker requires the PromiseGate API to be running at `BACKEND_BASE_URL` and a real model provider before it can process jobs.
 
-## Configuration
+## Recovery
 
-`INTERNAL_API_TOKEN` is required and must match the backend's internal token (at least 32 characters under current backend validation). `OMEGA_MODEL_API_KEY` is required. Select a real model using either `OMEGA_MODEL=vendor:model` or both `LLM_PROVIDER` and `LLM_MODEL`; the application rejects missing or `echo:` models. `OMEGA_MODEL_BASE_URL` is a template example, not a credential. Provider support and endpoint compatibility depend on the actual Omega provider integration.
+The backend is authoritative for job leases and investigation records. Omega's journal replays completed durable tasks by `threadId=agent_run_id`. On restart, the worker claims an expired job lease, reuses the compatible active run, verifies the source Git revision and deterministic source-tree hash, and resumes the unfinished stage. Existing step and evidence identities are deduplicated by the backend. A source or approved-requirement change makes the checkpoint incompatible and the job is failed rather than silently mixing evidence.
 
-`TARGET_REPO_PATH` defaults to `examples/minierp`, relative to the repository root. `OMEGA_ALLOWED_TESTS` is a comma-separated selector allowlist; empty means no approved reproduction tests, and the workflow escalates rather than inventing selectors. `OMEGA_PYTHON` defaults to `.venv/Scripts/python.exe`, the root Windows venv path. Runtime controls include poll, heartbeat, job/tool timeouts, maximum tool output, and SQLite journal path; see `.env.example`.
+The worker has no source-write, arbitrary-shell, Git push, Tirion, pull-request, merge, deployment, or requirement-approval capability. `READY_FOR_REPAIR` is an evidence-backed handoff recommendation only; Phase 04 owns repair dispatch.
 
-## Authority and current behavior
+## Proof and framework artifacts
 
-The runtime investigation tools are `read_minierp_source` (bounded read-only source access) and `run_approved_test` (executes only configured selectors). Ticket text and model results are untrusted; schemas and backend evidence identifiers are validated. Source revision and test evidence are recorded with the backend. Backend leases govern job ownership; the worker's local journal is checkpoint support, not the source of customer/job truth.
-
-The worker has **no source-write, arbitrary-shell, Tirion-dispatch, branch/PR, merge, or deployment tool**. `tools.ts` has generated stub capabilities (`approval_request`, `search_docs`, `create_ticket`) that return placeholder results and are not live integrations. A `READY_FOR_REPAIR` result is only an investigation recommendation. Tirion repair dispatch and independent candidate verification are pending. See [Agent tools](../../docs/AGENT_TOOLS.md), [Agent workflow](../../docs/AGENT_WORKFLOW.md), and [Phase 03 architecture](../../docs/PHASE_03_ARCHITECTURE.md).
-
-## Checks
-
-`npm run typecheck` runs `tsc --noEmit`; `npm run test:coverage` runs the Vitest suite and writes V8 LCOV at `coverage/lcov.info`. The unit tests use mock/local behavior, not a live model provider or MiniERP checkout. Windows tests involving symlink/junction creation can require Developer Mode or elevation; report privilege limitations without weakening path containment.
-
-The generated Omega spec/scaffold validation commands (`omega validate`, `omega workflow validate`, `omega framework check`) apply to their corresponding generated artifacts and do not establish runtime integration or production readiness. No test, evaluation, simulation, model call, or release status is asserted as passing here.
-
-## Generated scaffold status
-
-`omega.agent.json`, `omega.capabilities.json`, and `omega.workflow.json` are generated portable artifacts. `tools.ts`, `quickstart.ts`, `skills.ts`, and the `.omega/` first-run/framework files also contain generated scaffold material. Generated declarations and first-run posture text are not proof that real credentials, integrations, model calls, evaluations, simulations, or releases have succeeded. Scaffold tools remain stubs and are not the investigation worker tools. Run scaffold validation commands only when needed for those artifacts; do not infer production readiness from validation.
+`omega.agent.json`, `omega.workflow.json`, `.omega/first-run.json`, and related files are generated Omega scaffold/proof artifacts. Their validation does not establish a live provider call. Run the scaffold commands only when reviewing those artifacts, and record actual receipts in `.omega/first-run-evidence.json` without storing secrets.

@@ -47,6 +47,7 @@ class TicketCreate(BaseModel):
     title: str = Field(min_length=1, max_length=250)
     description: str = Field(min_length=1)
     tenant_id: UUID | None = None
+    project_id: UUID | None = None
     affected_module: str | None = None
     expected_behavior: str | None = None
     actual_behavior: str | None = None
@@ -72,7 +73,9 @@ class MessageCreate(BaseModel):
 class RequirementCreate(BaseModel):
     requirement_key: str = Field(min_length=1, max_length=60)
     tenant_id: UUID | None = None
-    scope: Literal["GLOBAL", "TENANT"]
+    organization_id: UUID | None = None
+    project_id: UUID | None = None
+    scope: Literal["GLOBAL", "TENANT", "ORGANIZATION", "PROJECT", "CUSTOMER"]
     title: str = Field(min_length=1)
     description: str = Field(min_length=1)
     module: str = Field(min_length=1)
@@ -86,8 +89,16 @@ class RequirementCreate(BaseModel):
 
     @model_validator(mode="after")
     def scope_matches_tenant(self):
-        if (self.scope == "TENANT") != (self.tenant_id is not None):
-            raise ValueError("TENANT scope requires tenant_id; GLOBAL scope forbids it")
+        if self.scope in ("TENANT", "CUSTOMER") and self.tenant_id is None:
+            raise ValueError("customer scope requires tenant_id")
+        if self.scope == "GLOBAL" and self.tenant_id is not None:
+            raise ValueError("global scope forbids tenant_id")
+        if self.scope == "ORGANIZATION" and self.organization_id is None:
+            raise ValueError("organization scope requires organization_id")
+        if self.scope == "PROJECT" and self.project_id is None:
+            raise ValueError("project scope requires project_id")
+        if self.scope in ("GLOBAL", "TENANT", "CUSTOMER") and (self.organization_id is not None or self.project_id is not None):
+            raise ValueError("legacy/global customer scopes cannot include organization or project IDs")
         return self
 
 

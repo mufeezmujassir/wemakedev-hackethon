@@ -6,6 +6,8 @@ import type { BackendClient, Claim, Run } from "./backend.js";
 import type { WorkerConfig } from "./config.js";
 import { createInvestigationAgents } from "./agents.js";
 import { routeTriage, validateEvidence } from "./schemas.js";
+import { sourceTreeHash } from "./tree-hash.js";
+import { resolveProjectRuntime } from "./runtime.js";
 
 export async function revision(config: WorkerConfig): Promise<string | undefined> {
   try {
@@ -32,30 +34,47 @@ export async function openJournal(config: WorkerConfig) {
 
 export async function executeInvestigation(config: WorkerConfig, backend: BackendClient, claim: Claim,
   journal: SqliteOmegaDurableTaskJournalStore, signal: AbortSignal) {
-  const sourceRevision = await revision(config);
-  const run = await backend.createRun(claim, sourceRevision, config.model.split(":")[0], config.model);
+  const initialContext = await backend.context(claim);
+  const runtimeConfig = await resolveProjectRuntime(config, initialContext);
+  const sourceRevision = await revision(runtimeConfig);
+  const treeHash = await sourceTreeHash(runtimeConfig);
+  const run = await backend.createRun(claim, sourceRevision, treeHash, runtimeConfig.model.split(":")[0], runtimeConfig.model);
   if (run.status === "COMPLETED") {
     await backend.complete(claim, { agent_run_id: run.id, outcome: "ALREADY_FINALIZED" });
     return run;
   }
-  const agents = createInvestigationAgents(config, backend, claim, run, signal);
+  let activeStepId: string | undefined;
+  const agents = createInvestigationAgents(runtimeConfig, backend, claim, run, signal, () => activeStepId);
   const snapshot = run.input_snapshot as { requirements?: Array<{ id: string; version: number }> } | undefined;
   if (run.recovery_count && snapshot) {
     const fresh = await backend.context(claim);
     const versions = (rows: Array<{ id: string; version: number }> = []) => rows.map(row => `${row.id}:${row.version}`).sort().join("|");
     if (versions(snapshot.requirements) !== versions(fresh.requirements) ||
-        (run.source_revision && run.source_revision !== sourceRevision)) throw new Error("Recovered checkpoint is incompatible with current source or requirements");
+        (run.source_revision && run.source_revision !== sourceRevision) ||
+        (run.source_tree_hash && run.source_tree_hash !== treeHash)) throw new Error("Recovered checkpoint is incompatible with current source or requirements");
   }
   let sequence = 0;
   let contextSnapshot: any;
   const stage = <T extends object>(key: string, agentName: string, action: () => Promise<T>) => task(key, async () => {
+    const currentStage = key.startsWith("context") ? "CONTEXT_LOADING" :
+      key.startsWith("triage") ? "TRIAGE" : key.startsWith("investigate") ? "INVESTIGATION" : "VERIFICATION";
+    await backend.patchRun(claim, run, { status: "RUNNING", current_stage: currentStage });
     const step = await backend.createStep(claim, run, {
       step_key: key, sequence_number: ++sequence, agent_name: agentName,
-      step_type: agentName === "SYSTEM" ? "VALIDATION" : "AGENT_EXECUTION", input_summary: { stage: key },
+      step_type: agentName === "SYSTEM" ? "VALIDATION" : "AGENT_EXECUTION", status: "RUNNING",
+      input_summary: { stage: key },
     });
-    const result = await action();
-    await backend.patchStep(claim, step.id, { status: "COMPLETED", output_summary: result });
-    return result;
+    activeStepId = step.id;
+    try {
+      const result = await action();
+      await backend.patchStep(claim, step.id, { status: "COMPLETED", output_summary: result });
+      return result;
+    } catch (error) {
+      await backend.patchStep(claim, step.id, { status: "FAILED", output_summary: { error: error instanceof Error ? error.message : "stage failed" } });
+      throw error;
+    } finally {
+      activeStepId = undefined;
+    }
   });
   const contextTask = stage("context-v1", "SYSTEM", async () => backend.context(claim));
   const triageTask = stage("triage-v1", "TRIAGE_AGENT", async () => {
@@ -67,7 +86,7 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
     return value;
   });
   const investigateTask = stage("investigate-v1", "INVESTIGATION_AGENT", async () => {
-    return agents.investigate({ context: contextSnapshot, source_revision: sourceRevision, allowed_tests: config.allowedTests });
+    return agents.investigate({ context: contextSnapshot, source_revision: sourceRevision, allowed_tests: runtimeConfig.allowedTests });
   });
   const verifyTask = stage("verify-v1", "VERIFICATION_AGENT", async () => {
     const evidence = await backend.listEvidence(claim, run);
@@ -85,7 +104,11 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
     const triage = await triageTask();
     const route = routeTriage(triage);
     if (route !== "INVESTIGATE") return finalizeTask(route, { triage });
-    if (!sourceRevision || config.allowedTests.length === 0) {
+    if (contextSnapshot.project?.execution_policy === "BUG_FIX_ONLY" &&
+        triage.classification === "SUSPECTED_BUG" && triage.relevant_requirement_ids.length === 0) {
+      return finalizeTask("REQUIREMENT_NOT_DEFINED", { triage, limitation: "No approved requirement governs the requested behavior" });
+    }
+    if (!sourceRevision || runtimeConfig.allowedTests.length === 0) {
       return finalizeTask("ESCALATED", { triage, limitation: "MiniERP source or approved reproduction tests unavailable" });
     }
     const investigation = await investigateTask();
@@ -100,10 +123,13 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
         item.actual_result?.infrastructure_failure === false && item.actual_result?.timed_out === false &&
         item.source_revision === sourceRevision;
     });
-    const ready = verification.recommended_action === "READY_FOR_REPAIR" && realFailure;
+    const ready = contextSnapshot.project?.execution_policy === "BUG_FIX_ONLY" &&
+      triage.classification === "SUSPECTED_BUG" && triage.relevant_requirement_ids.length > 0 &&
+      verification.recommended_action === "READY_FOR_REPAIR" && realFailure;
     const outcome = ready ? "READY_FOR_REPAIR" : investigation.reproduction_status === "NOT_REPRODUCED" ? "NOT_REPRODUCED" : "ESCALATED";
     return finalizeTask(outcome, { triage, investigation, verification, evidence_ids: [...observed] });
   });
   await backend.patchRun(claim, run, { status: "RUNNING", current_stage: "CONTEXT_LOADING" });
-  return flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });
+  await flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });
+  return backend.latestRun(claim);
 }

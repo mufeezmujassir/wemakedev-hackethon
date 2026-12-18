@@ -17,6 +17,7 @@ class RunCreate(LeaseIdentity):
     provider: str | None = Field(default=None, max_length=120, validation_alias=AliasChoices("provider_name", "provider"))
     model: str | None = Field(default=None, max_length=120, validation_alias=AliasChoices("model_name", "model"))
     source_revision: str | None = Field(default=None, max_length=120)
+    source_tree_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class RunPatch(LeaseIdentity):
@@ -28,6 +29,7 @@ class RunPatch(LeaseIdentity):
     outcome: str | None = Field(default=None, pattern=r"^[A-Z][A-Z_]{0,99}$")
     clarification_question: str | None = Field(default=None, min_length=1, max_length=2000)
     source_revision: str | None = Field(default=None, max_length=120)
+    source_tree_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     provider: str | None = Field(default=None, max_length=120, validation_alias=AliasChoices("provider_name", "provider"))
     model: str | None = Field(default=None, max_length=120, validation_alias=AliasChoices("model_name", "model"))
     input_tokens: int | None = Field(default=None, ge=0)

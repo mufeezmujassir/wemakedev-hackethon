@@ -16,6 +16,7 @@ from app.models import (
     TicketMessage,
 )
 from app.repositories import work_items
+from app.services.commercial import resolve_ticket_project
 
 
 def now():
@@ -39,16 +40,25 @@ def create_ticket(db: Session, data, user):
     tenant = db.get(Tenant, tenant_id) if tenant_id else None
     if tenant is None or tenant.status != "ACTIVE":
         raise DomainError("TENANT_UNAVAILABLE", "Active tenant required", 400)
+    project_context = resolve_ticket_project(db, tenant_id, data.project_id, user) if data.project_id is not None or user.role == "CUSTOMER" else None
+    project = repository = profile = None
+    if project_context:
+        project, repository, profile = project_context
     try:
-        ticket = Ticket(ticket_number=f"PG-{uuid4().hex.upper()}", tenant_id=tenant.id, created_by=user.id,
+        ticket = Ticket(ticket_number=f"PG-{uuid4().hex.upper()}", tenant_id=tenant.id,
+                        organization_id=project.organization_id if project else None,
+                        project_id=project.id if project else None, created_by=user.id,
                         source="CUSTOMER_PORTAL" if user.role == "CUSTOMER" else "ADMIN_PORTAL",
                         title=data.title, description=data.description, affected_module=data.affected_module,
                         expected_behavior=data.expected_behavior, actual_behavior=data.actual_behavior,
                         reproduction_steps=data.reproduction_steps)
         db.add(ticket)
         db.flush()
-        job = AgentJob(ticket_id=ticket.id, job_type="TICKET_INVESTIGATION",
-                       idempotency_key=f"ticket:{ticket.id}:investigation",
+        job = AgentJob(ticket_id=ticket.id, organization_id=project.organization_id if project else None,
+                       project_id=project.id if project else None,
+                       repository_id=repository.id if repository else None,
+                       execution_profile_id=profile.id if profile else None,
+                       job_type="TICKET_INVESTIGATION", idempotency_key=f"ticket:{ticket.id}:investigation",
                        max_attempts=get_settings().max_repair_attempts, scheduled_at=now())
         db.add(job)
         db.flush()

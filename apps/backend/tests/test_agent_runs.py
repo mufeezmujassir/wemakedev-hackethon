@@ -208,7 +208,7 @@ def test_frozen_migration_and_downgrade(tmp_path, monkeypatch):
         command.upgrade(cfg, "head")
         engine = create_engine(url)
         assert {"agent_runs", "agent_execution_steps", "investigation_evidence"}.issubset(inspect(engine).get_table_names())
-        assert {"total_steps", "finished_at", "current_stage", "input_snapshot"}.issubset({c["name"] for c in inspect(engine).get_columns("agent_runs")})
+        assert {"total_steps", "finished_at", "current_stage", "input_snapshot", "source_tree_hash"}.issubset({c["name"] for c in inspect(engine).get_columns("agent_runs")})
         assert {"attempt_number", "sequence_number", "input_summary", "output_summary", "validation_errors", "duration_ms", "finished_at"}.issubset({c["name"] for c in inspect(engine).get_columns("agent_execution_steps")})
         assert {"content", "exit_code", "duration_ms", "content_sha256", "metadata_json", "collected_at"}.issubset({c["name"] for c in inspect(engine).get_columns("investigation_evidence")})
         command.downgrade(cfg, "20260401_01")

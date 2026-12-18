@@ -6,6 +6,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { BackendClient } from "../src/backend.js";
 import { loadConfig, projectRoot } from "../src/config.js";
 import { assertContained, readSource, runApprovedTest, safePath } from "../src/safety.js";
+import { sourceTreeHash } from "../src/tree-hash.js";
+import { resolveProjectRuntime } from "../src/runtime.js";
 import { routeTriage, triageSchema, validateEvidence } from "../src/schemas.js";
 
 const temp: string[] = [];
@@ -25,23 +27,30 @@ const baseEnv = {
 
 test("configuration is root-relative and rejects missing secrets/models", () => {
   expect(projectRoot.toLowerCase()).toContain("promisegate-ai");
-  expect(loadConfig(baseEnv).targetRepoPath).toBe(join(projectRoot, "examples/minierp"));
+  expect(loadConfig(baseEnv).targetRepoPath).toBe(join(projectRoot, "examples/MiniERP"));
+  expect(loadConfig({ ...baseEnv, BACKEND_URL: "http://127.0.0.1:8000", MODEL_PROVIDER: "openai", MODEL_NAME: "test-model", MODEL_API_KEY: "alias-key", BACKEND_BASE_URL: undefined, OMEGA_MODEL_API_KEY: undefined, LLM_PROVIDER: undefined, LLM_MODEL: undefined }).backendBaseUrl).toBe("http://127.0.0.1:8000");
   expect(() => loadConfig({ OMEGA_MODEL: "echo:test" })).toThrow();
   expect(() => loadConfig({ ...baseEnv, OMEGA_MODEL: "echo:test" })).toThrow();
 });
 
+test("commercial runtime rejects legacy fallback without trusted project context", async () => {
+  await expect(resolveProjectRuntime(loadConfig(baseEnv), {})).rejects.toThrow("Trusted organization, project, repository, and execution profile context is required");
+});
+
 test("triage routing rejects contradictory LLM instructions", () => {
-  const value = triageSchema.parse({ classification: "BUG", summary: "Reported issue", affected_modules: [],
+  const value = triageSchema.parse({ classification: "SUSPECTED_BUG", summary: "Reported issue", affected_modules: [],
     priority_recommendation: "MEDIUM", relevant_requirement_ids: [], conflicting_requirement_ids: [],
     missing_information: [], clarification_questions: [], investigation_plan: [], decision_summary: "Investigate", recommended_action: "INVESTIGATE" });
   expect(routeTriage(value)).toBe("INVESTIGATE");
   expect(routeTriage({ ...value, classification: "FEATURE_REQUEST" })).toBe("ESCALATED");
+  expect(routeTriage({ ...value, classification: "FEATURE_REQUEST", recommended_action: "HUMAN_REVIEW" })).toBe("FEATURE_NOT_AUTHORIZED");
+  expect(routeTriage({ ...value, classification: "REQUIREMENT_CONFLICT", conflicting_requirement_ids: [uuid()], recommended_action: "HUMAN_REVIEW" })).toBe("REQUIREMENT_CHANGE_BLOCKED");
   expect(() => triageSchema.parse({ ...value, classification: "FABRICATED" })).toThrow();
 });
 
 test("untrusted or fabricated evidence cannot authorize repair", () => {
   const investigation = { reproduction_status: "REPRODUCED", summary: "reported", reproduction_steps: [], expected_behavior: "a",
-    observed_behavior: "b", evidence_ids: [uuid()], suspected_root_cause: { summary: "possible", file_paths: [], function_names: [], evidence_ids: [] },
+    observed_behavior: "b", evidence_ids: [uuid()], suspected_root_cause: { description: "possible", file_paths: [], function_names: [], evidence_ids: [] },
     potentially_affected_tenant_ids: [], affected_requirement_ids: [], recommended_regression_test_ids: [], proposed_repair_strategy: "review", limitations: [] } as const;
   const verification = { verification_status: "VERIFIED", reproduction_confirmed: true, root_cause_assessment: "possible",
     validated_evidence_ids: [...investigation.evidence_ids], rejected_evidence_ids: [], customer_impacts: [], required_regression_test_ids: [],
@@ -67,6 +76,21 @@ test("test runner refuses unapproved selectors before spawning", async () => {
   const root = await fixture();
   const config = { ...loadConfig(baseEnv), targetRepoPath: root, allowedTests: ["tests/test_allowed.py"] };
   await expect(runApprovedTest(config, "tests/test_other.py")).rejects.toThrow("not approved");
+});
+
+test("source-tree identity is deterministic and excludes credentials and runtime directories", async () => {
+  const root = await fixture();
+  await mkdir(join(root, "node_modules"));
+  await writeFile(join(root, "service.py"), "value = 1\\n");
+  await writeFile(join(root, ".env"), "SECRET=not-for-hash\\n");
+  await writeFile(join(root, "node_modules", "ignored.js"), "runtime\\n");
+  const config = { ...loadConfig(baseEnv), targetRepoPath: root };
+  const first = await sourceTreeHash(config);
+  const second = await sourceTreeHash(config);
+  expect(first).toHaveLength(64);
+  expect(first).toBe(second);
+  await writeFile(join(root, "service.py"), "value = 2\\n");
+  expect(await sourceTreeHash(config)).not.toBe(first);
 });
 
 test("Omega SQLite task journal replays a completed stage across restart", async () => {

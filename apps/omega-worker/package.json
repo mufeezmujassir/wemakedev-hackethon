@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "tsx src/index.ts",
     "start": "tsx src/index.ts",
     "start:scaffold": "tsx quickstart.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "coverage": "vitest run --coverage",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",

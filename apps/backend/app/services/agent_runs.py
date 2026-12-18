@@ -69,7 +69,10 @@ def start(db, job_id, data):
     run = AgentRun(job_id=job.id, run_number=job.attempt_count,
                    worker_id=data.worker_id, lease_token=data.lease_token,
                    input_snapshot=context(db, job), provider=data.provider,
-                   model=data.model, source_revision=data.source_revision)
+                   model=data.model, source_revision=data.source_revision,
+                   source_tree_hash=data.source_tree_hash, organization_id=job.organization_id,
+                   project_id=job.project_id, repository_id=job.repository_id,
+                   execution_profile_id=job.execution_profile_id)
     db.add(run)
     try:
         db.commit()

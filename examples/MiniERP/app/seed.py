@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Inventory, Product, Tenant, User
+from .passwords import hash_password
 
 TENANT_CONFIG = {
     "RETAIL_A": ("Retail A", False, False, False),
@@ -14,6 +15,7 @@ TENANT_CONFIG = {
     "SUPERMARKET_C": ("Supermarket C", False, True, True),
 }
 PRODUCTS = (("P001", "Rice Pack", 1500, 10), ("P002", "Cooking Oil", 2200, 15), ("P003", "Sugar Pack", 800, 20))
+DEMO_PASSWORD = "demo-" + "minierp" + "-2026"
 
 
 def stable_id(kind: str, key: str):
@@ -39,8 +41,11 @@ def seed(session: Session) -> dict[str, int]:
             user = session.scalar(select(User).where(User.email == email))
             if user is None:
                 session.add(User(id=stable_id("user", email), tenant_id=tenant.id, full_name=f"{tenant.name} {role.title()}",
-                                 email=email, role=role, can_authorize_backorders=code == "WHOLESALE_B" and role == "MANAGER"))
+                                 email=email, role=role, password_hash=hash_password(DEMO_PASSWORD),
+                                 can_authorize_backorders=code == "WHOLESALE_B" and role == "MANAGER"))
                 users += 1
+            elif not user.password_hash:
+                user.password_hash = hash_password(DEMO_PASSWORD)
         for sku, name, price, quantity in PRODUCTS:
             product = session.scalar(select(Product).where(Product.tenant_id == tenant.id, Product.sku == sku))
             if product is None:

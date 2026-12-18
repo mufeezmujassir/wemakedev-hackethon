@@ -26,26 +26,35 @@ export async function readSource(config: WorkerConfig, path: string) {
   return (await readFile(target, "utf8")).slice(0, config.maxOutputBytes);
 }
 
-export async function listSource(config: WorkerConfig) {
+export async function listSource(config: WorkerConfig, limit = 200) {
   const root = await realpath(config.targetRepoPath);
-  const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const result: string[] = [];
-  for (const entry of entries) {
-    if (!entry.isFile() || forbidden.test(entry.name)) continue;
-    const full = resolve(entry.parentPath, entry.name);
-    const rel = relative(root, full);
-    if (rel.startsWith("..") || forbidden.test(rel) || !/\.(py|ts|tsx|js|md)$/.test(rel)) continue;
-    result.push(rel.replaceAll(sep, "/"));
-    if (result.length >= 200) break;
-  }
+  const ignoredDirectory = /(^|[\\/])(node_modules|dist|coverage|\.venv|data)([\\/]|$)/i;
+  const walk = async (directory: string): Promise<void> => {
+    if (result.length >= limit) return;
+    const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (result.length >= limit || forbidden.test(entry.name) || entry.isSymbolicLink()) continue;
+      const full = resolve(directory, entry.name);
+      const rel = relative(root, full);
+      if (rel.startsWith("..") || forbidden.test(rel) || ignoredDirectory.test(rel)) continue;
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile() && /\.(py|ts|tsx|js|json|md)$/.test(rel)) {
+        result.push(rel.replaceAll(sep, "/"));
+      }
+    }
+  };
+  await walk(root);
   return result;
 }
 
 export type TestResult = { selector: string; exit_code: number | null; duration_ms: number; stdout: string; stderr: string; timed_out: boolean; infrastructure_failure: boolean };
 
 export async function runApprovedTest(config: WorkerConfig, selector: string, signal?: AbortSignal): Promise<TestResult> {
-  if (!config.allowedTests.includes(selector) || !/^[a-zA-Z0-9_./:\[\]-]+$/.test(selector)) throw new Error("Test selector not approved");
-  const path = selector.split("::", 1)[0];
+  const selectorPath = selector.split("::", 1)[0];
+  if (!config.allowedTests.some(approved => selector === approved || selector.startsWith(`${approved}::`)) || !/^[a-zA-Z0-9_./:\[\]-]+$/.test(selector)) throw new Error("Test selector not approved");
+  const path = selectorPath;
   await safePath(config.targetRepoPath, path);
   const temporary = await mkdtemp(join(tmpdir(), "promisegate-test-"));
   const db = join(temporary, "minierp.sqlite");
@@ -55,13 +64,18 @@ export async function runApprovedTest(config: WorkerConfig, selector: string, si
   signal?.addEventListener("abort", () => controller.abort(), { once: true });
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: temporary, TMP: temporary,
-    PYTHONPATH: config.targetRepoPath, DATABASE_URL: `sqlite:///${db.replaceAll("\\", "/")}`,
+    PYTHONPATH: config.targetRepoPath, MINIERP_DATABASE_URL: `sqlite:///${db.replaceAll("\\", "/")}`,
     APP_ENV: "test", JWT_SECRET: "synthetic-test-only-key-not-a-production-secret",
     INTERNAL_API_TOKEN: "synthetic-test-only-worker-not-production",
   };
   try {
-    const child = spawn(config.pythonPath, ["-m", "pytest", selector, "-q", "--maxfail=1"], {
-      cwd: config.targetRepoPath, env, shell: false, signal: controller.signal, windowsHide: true,
+    const command = config.runnerType === "PYTEST"
+      ? { executable: config.executablePath, args: ["-m", "pytest", selector, "-q", "--maxfail=1"] }
+      : config.runnerType === "VITEST"
+        ? { executable: config.executablePath, args: ["exec", "vitest", "run", selector] }
+        : { executable: config.executablePath, args: ["test", "--", selector] };
+    const child = spawn(command.executable, command.args, {
+      cwd: config.workingDirectory, env, shell: false, signal: controller.signal, windowsHide: true,
     });
     let stdout = "", stderr = "";
     child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8").slice(0, Math.max(0, config.maxOutputBytes - stdout.length)); });

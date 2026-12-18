@@ -5,6 +5,7 @@
 .venv/
 __pycache__/
 *.pyc
+*.tsbuildinfo
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -25,6 +26,7 @@ data/
 artifacts/
 worktrees/
 runs/private/
+runs/**/*.jsonl
 
 playwright-report/
 test-results/

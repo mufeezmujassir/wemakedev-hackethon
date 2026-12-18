@@ -98,6 +98,25 @@ def test_requirement_versions_and_test_case(client, db, identities):
     assert db.get(Requirement, UUID(next_id)).retirement_reason == "obsolete"
 
 
+def test_project_customer_isolation_and_registration(client, identities):
+    a, _, customer, other, _, admin = identities
+    organization = client.post("/api/v1/organizations", json={"name": "Vendor", "slug": "vendor"}, headers=headers(admin))
+    assert organization.status_code == 201, organization.text
+    organization_id = organization.json()["data"]["id"]
+    project = client.post(f"/api/v1/organizations/{organization_id}/projects", json={
+        "organization_id": organization_id, "project_code": "BILLING", "name": "Billing", "execution_policy": "BUG_FIX_ONLY"
+    }, headers=headers(admin))
+    assert project.status_code == 201, project.text
+    project_id = project.json()["data"]["id"]
+    assert client.post(f"/api/v1/organizations/projects/{project_id}/customers", json={"customer_tenant_id": str(a.id)}, headers=headers(admin)).status_code == 201
+    assert client.get(f"/api/v1/organizations/{organization_id}/projects", headers=headers(customer)).json()["pagination"]["total"] == 1
+    assert client.get(f"/api/v1/organizations/{organization_id}/projects", headers=headers(other)).json()["pagination"]["total"] == 0
+    invalid = client.post(f"/api/v1/organizations/projects/{project_id}/repositories", json={
+        "repository_name": "escape", "provider": "LOCAL_WORKSPACE", "workspace_reference": "../outside"
+    }, headers=headers(admin))
+    assert invalid.status_code == 422
+
+
 def test_worker_lease_and_idempotency(client, db, identities):
     _, _, customer, _, _, _ = identities
     ticket_id = ticket(client, customer).json()["data"]["id"]

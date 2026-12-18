@@ -10,7 +10,7 @@ function evidenceKey(kind: string, value: string) {
   return createHash("sha256").update(`${kind}:${value}`).digest("hex").slice(0, 48);
 }
 
-export function createInvestigationAgents(config: WorkerConfig, backend: BackendClient, claim: Claim, run: Run, signal: AbortSignal) {
+export function createInvestigationAgents(config: WorkerConfig, backend: BackendClient, claim: Claim, run: Run, signal: AbortSignal, currentStepId: () => string | undefined) {
   const source = tool({
     name: "read_minierp_source", description: "Read one allowed MiniERP source file. No environment or credential files.",
     schema: z.object({ path: z.string().min(1).max(300) }),
@@ -21,7 +21,7 @@ export function createInvestigationAgents(config: WorkerConfig, backend: Backend
       const evidence = await backend.evidence(claim, run, {
         evidence_key: evidenceKey("source", path), evidence_type: "SOURCE_CODE_REFERENCE", title: "Source reference",
         summary: `Read source at ${path}`, tool_name: "read_minierp_source", source_reference: path,
-        source_revision: run.source_revision, content_sha256: digest,
+        source_revision: run.source_revision, step_id: currentStepId(), content_sha256: digest,
       });
       return { path, content, evidence_id: evidence.id, source_revision: run.source_revision ?? null };
     },
@@ -37,7 +37,7 @@ export function createInvestigationAgents(config: WorkerConfig, backend: Backend
         evidence_type: result.exit_code === 0 ? "TEST_EXECUTION" : "TEST_FAILURE",
         title: "Actual approved test execution", summary: result.infrastructure_failure ? "Test setup or collection failed" : "Approved test process completed",
         tool_name: "run_approved_test", tool_arguments: { selector }, source_reference: selector,
-        source_revision: run.source_revision, stdout: result.stdout.slice(0, 4000), stderr: result.stderr.slice(0, 4000),
+        source_revision: run.source_revision, step_id: currentStepId(), stdout: result.stdout.slice(0, 4000), stderr: result.stderr.slice(0, 4000),
         exit_code: result.exit_code, duration_ms: result.duration_ms,
         actual_result: { exit_code: result.exit_code, duration_ms: result.duration_ms,
           timed_out: result.timed_out, infrastructure_failure: result.infrastructure_failure },

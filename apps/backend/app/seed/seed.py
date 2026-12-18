@@ -4,12 +4,26 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
 from app.core.security import hash_password
-from app.models.entities import AgentJob, Requirement, Tenant, TestCase, Ticket, User
+from app.models import (
+    AgentJob,
+    Organization,
+    OrganizationMembership,
+    Project,
+    ProjectCustomer,
+    ProjectExecutionProfile,
+    ProjectMembership,
+    ProjectRepository,
+    Requirement,
+    Tenant,
+    TestCase,
+    Ticket,
+    User,
+)
 
 _TENANTS = (
     ("retail-a", "Retail A", "Retail", {"negative_stock_prohibited": True, "automatic_order_approval": True}),
@@ -95,13 +109,32 @@ def seed_database(password: str, *, session: Session | None = None) -> dict[str,
                     customers_by_tenant[slug] = user
             admin_id = users_by_email["admin@promisegate.example.com"].id
             qa_id = users_by_email["qa@promisegate.example.com"].id
+            organization = _get_or_create(db, Organization, {"slug": "code-build-labs"}, {"name": "Code Build Labs", "status": "ACTIVE"})
+            project = _get_or_create(db, Project, {"organization_id": organization.id, "project_code": "MINIERP"}, {"name": "MiniERP", "description": "Synthetic demonstration project.", "status": "ACTIVE", "execution_policy": "BUG_FIX_ONLY", "default_branch": "main"})
+            repository = _get_or_create(db, ProjectRepository, {"project_id": project.id, "repository_name": "minierp-local"}, {"provider": "LOCAL_WORKSPACE", "workspace_reference": "examples/MiniERP", "default_branch": "main", "technology_stack": ["Python", "FastAPI", "SQLite"], "status": "ACTIVE"})
+            profile = _get_or_create(db, ProjectExecutionProfile, {"project_id": project.id, "repository_id": repository.id, "profile_version": 1}, {"runner_type": "PYTEST", "executable_reference": ".venv/Scripts/python.exe", "working_directory": "examples/MiniERP", "approved_command_templates": ["pytest {selector} -q --maxfail=1"], "approved_test_roots": ["tests"], "allowed_source_roots": ["app"], "protected_paths": [".env", ".git", "data"], "environment_config": {}, "timeout_seconds": 60, "output_limit_bytes": 65536, "approved_by": admin_id, "status": "ACTIVE"})
+            for user in users_by_email.values():
+                role = "ORGANIZATION_ADMIN" if user.role == "ADMIN" else "QA_ENGINEER" if user.role == "QA_ENGINEER" else "CUSTOMER"
+                _get_or_create(db, OrganizationMembership, {"organization_id": organization.id, "user_id": user.id}, {"role": role, "status": "ACTIVE"})
+            for user_id, role in ((admin_id, "PROJECT_MANAGER"), (qa_id, "QA_ENGINEER")):
+                _get_or_create(db, ProjectMembership, {"project_id": project.id, "user_id": user_id}, {"project_role": role, "status": "ACTIVE"})
+
+            billing_project = _get_or_create(db, Project, {"organization_id": organization.id, "project_code": "NODEBILLING"}, {"name": "Node Billing", "description": "Independent synthetic Node.js billing project.", "status": "ACTIVE", "execution_policy": "BUG_FIX_ONLY", "default_branch": "main"})
+            billing_repository = _get_or_create(db, ProjectRepository, {"project_id": billing_project.id, "repository_name": "node-billing-local"}, {"provider": "LOCAL_WORKSPACE", "workspace_reference": "examples/NodeBilling", "default_branch": "main", "technology_stack": ["Node.js"], "status": "ACTIVE"})
+            _get_or_create(db, ProjectExecutionProfile, {"project_id": billing_project.id, "repository_id": billing_repository.id, "profile_version": 1}, {"runner_type": "NPM_TEST", "executable_reference": "node", "working_directory": "examples/NodeBilling", "approved_command_templates": ["node --test {selector}"], "approved_test_roots": ["tests"], "allowed_source_roots": ["src"], "protected_paths": [".env", ".git", "node_modules"], "environment_config": {}, "timeout_seconds": 60, "output_limit_bytes": 65536, "approved_by": admin_id, "status": "ACTIVE"})
+            billing_requirement = _get_or_create(db, Requirement, {"requirement_key": "NODEBILLING-HISTORICAL-PRICE", "version": 1}, {"tenant_id": None, "organization_id": organization.id, "project_id": billing_project.id, "scope": "PROJECT", "title": "Historical invoice price", "description": "Invoice totals use the price recorded on each invoice line.", "module": "billing", "business_rule": "Use historical line price and quantity.", "expected_behavior": "A line with quantity two and unit price ten contributes twenty even if the current catalog price is twelve.", "acceptance_criteria": ["Historical line price is used."], "priority": "HIGH", "status": "ACTIVE", "source_type": "ADMIN_DEFINED", "source_reference": "synthetic-seed:node-billing", "created_by": admin_id, "approved_by": admin_id, "approval_notes": "Approved synthetic project requirement.", "approved_at": datetime.now(UTC), "effective_from": datetime.now(UTC)})
+            _get_or_create(db, TestCase, {"test_case_key": "TEST-NODEBILLING-HISTORICAL-PRICE", "version": 1}, {"requirement_id": billing_requirement.id, "title": "Verify historical invoice price", "description": "The independent Node Billing regression test.", "test_type": "BUSINESS_INVARIANT", "priority": "HIGH", "preconditions": [], "test_steps": ["Run the invoice total test."], "input_data": {}, "expected_result": {"total": 20}, "is_protected": True, "status": "ACTIVE", "created_by": qa_id, "approved_by": admin_id, "approved_at": datetime.now(UTC)})
+            for tenant in tenants.values():
+                _get_or_create(db, ProjectCustomer, {"project_id": project.id, "customer_tenant_id": tenant.id}, {"status": "ACTIVE"})
 
             requirements = {}
             for key, slug, title, description, module, business_rule, behavior, criteria in _REQUIREMENTS:
                 requirement = _get_or_create(db, Requirement,
                     {"requirement_key": key, "version": 1}, {
                         "tenant_id": tenants[slug].id if slug else None,
-                        "scope": "TENANT" if slug else "GLOBAL",
+                        "organization_id": organization.id,
+                        "project_id": project.id,
+                        "scope": "CUSTOMER" if slug else "ORGANIZATION",
                         "title": title, "description": description, "module": module,
                         "business_rule": business_rule, "expected_behavior": behavior,
                         "acceptance_criteria": criteria, "priority": "MEDIUM",
@@ -133,6 +166,8 @@ def seed_database(password: str, *, session: Session | None = None) -> dict[str,
             for number, slug, title, description in _TICKETS:
                 ticket = _get_or_create(db, Ticket, {"ticket_number": number}, {
                     "tenant_id": tenants[slug].id,
+                    "organization_id": organization.id,
+                    "project_id": project.id,
                     "created_by": customers_by_tenant[slug].id,
                     "category": "UNCLASSIFIED", "classification": "UNCLASSIFIED",
                     "status": "RECEIVED", "source": "CUSTOMER_PORTAL",
@@ -140,12 +175,15 @@ def seed_database(password: str, *, session: Session | None = None) -> dict[str,
                 })
                 tickets[number] = ticket
                 _get_or_create(db, AgentJob, {"idempotency_key": f"seed:investigate:{number}"}, {
-                    "ticket_id": ticket.id, "job_type": "TICKET_INVESTIGATION",
+                    "ticket_id": ticket.id, "organization_id": organization.id, "project_id": project.id,
+                    "repository_id": repository.id, "execution_profile_id": profile.id,
+                    "job_type": "TICKET_INVESTIGATION",
                     "status": "PENDING", "priority": 50, "attempt_count": 0,
                     "max_attempts": 3, "progress_percentage": 0,
                 })
             return {"tenants": len(tenants), "users": len(users_by_email),
-                    "requirements": len(requirements), "test_cases": len(_REQUIREMENTS),
+                    "requirements": db.scalar(select(func.count()).select_from(Requirement)),
+                    "test_cases": db.scalar(select(func.count()).select_from(TestCase)),
                     "tickets": len(tickets), "pending_jobs": len(tickets)}
     except Exception:
         db.rollback()

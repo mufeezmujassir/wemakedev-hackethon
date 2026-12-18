@@ -68,7 +68,14 @@ TICKET_SOURCE = enum_type("ticket_source", "CUSTOMER_PORTAL", "ADMIN_PORTAL", "A
 MESSAGE_AUTHOR = enum_type("message_author", "CUSTOMER", "STAFF", "AGENT", "SYSTEM")
 MESSAGE_TYPE = enum_type("message_type", "COMMENT", "CLARIFICATION_REQUEST", "CLARIFICATION_RESPONSE", "STATUS_UPDATE", "INTERNAL_NOTE", "RESOLUTION_UPDATE")
 MESSAGE_VISIBILITY = enum_type("message_visibility", "PUBLIC", "INTERNAL")
-REQUIREMENT_SCOPE = enum_type("requirement_scope", "GLOBAL", "TENANT")
+REQUIREMENT_SCOPE = enum_type("requirement_scope", "GLOBAL", "TENANT", "ORGANIZATION", "PROJECT", "CUSTOMER")
+OrganizationStatus = enum_type("organization_status", "ACTIVE", "SUSPENDED", "ARCHIVED")
+ProjectStatus = enum_type("project_status", "ACTIVE", "ARCHIVED")
+ExecutionPolicy = enum_type("execution_policy", "BUG_FIX_ONLY")
+RepositoryProvider = enum_type("repository_provider", "LOCAL_WORKSPACE", "GITHUB", "GIT")
+RepositoryStatus = enum_type("repository_status", "ACTIVE", "REVOKED", "ARCHIVED")
+RunnerType = enum_type("runner_type", "PYTEST", "NPM_TEST", "VITEST")
+ProfileStatus = enum_type("profile_status", "DRAFT", "ACTIVE", "RETIRED")
 REQUIREMENT_STATUS = enum_type("requirement_status", "PROPOSED", "ACTIVE", "SUPERSEDED", "RETIRED")
 REQUIREMENT_SOURCE = enum_type("requirement_source", "CUSTOMER_TICKET", "APPROVED_SPECIFICATION", "ACCEPTANCE_CRITERIA", "ADMIN_DEFINED")
 TEST_TYPE = enum_type("test_type", "UNIT", "INTEGRATION", "API", "E2E", "BUSINESS_INVARIANT", "SECURITY_INVARIANT")
@@ -147,6 +154,8 @@ class Ticket(TimestampMixin, Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     ticket_number: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)
+    organization_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"))
+    project_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="RESTRICT"))
     created_by: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     assigned_to: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     title: Mapped[str] = mapped_column(String(250), nullable=False)
@@ -198,7 +207,7 @@ class Requirement(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("requirement_key", "version"),
         CheckConstraint("version > 0", name="positive_version"),
-        CheckConstraint("(scope = 'GLOBAL' AND tenant_id IS NULL) OR (scope = 'TENANT' AND tenant_id IS NOT NULL)", name="valid_scope"),
+        CheckConstraint("(scope = 'GLOBAL' AND tenant_id IS NULL) OR (scope = 'TENANT' AND tenant_id IS NOT NULL) OR (scope = 'ORGANIZATION' AND organization_id IS NOT NULL AND tenant_id IS NULL) OR (scope = 'PROJECT' AND project_id IS NOT NULL) OR (scope = 'CUSTOMER' AND tenant_id IS NOT NULL)", name="valid_scope"),
         CheckConstraint("status <> 'ACTIVE' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)", name="active_approval"),
         Index("ix_requirements_active_key", "requirement_key", unique=True,
               sqlite_where=text("status = 'ACTIVE'"), postgresql_where=text("status = 'ACTIVE'")),
@@ -208,6 +217,8 @@ class Requirement(TimestampMixin, Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     requirement_key: Mapped[str] = mapped_column(String(60), nullable=False)
     tenant_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"))
+    organization_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"))
+    project_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="RESTRICT"))
     scope: Mapped[str] = mapped_column(REQUIREMENT_SCOPE, nullable=False)
     title: Mapped[str] = mapped_column(String(250), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
@@ -298,6 +309,10 @@ class AgentJob(TimestampMixin, Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     ticket_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("tickets.id", ondelete="RESTRICT"), nullable=False)
+    organization_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"))
+    project_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="RESTRICT"))
+    repository_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("project_repositories.id", ondelete="RESTRICT"))
+    execution_profile_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("project_execution_profiles.id", ondelete="RESTRICT"))
     job_type: Mapped[str] = mapped_column(JOB_TYPE, nullable=False, default="TICKET_INVESTIGATION", server_default="TICKET_INVESTIGATION")
     status: Mapped[str] = mapped_column(JOB_STATUS, nullable=False, default="PENDING", server_default="PENDING")
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
@@ -354,6 +369,11 @@ class AgentRun(TimestampMixin, Base):
     input_snapshot: Mapped[dict] = mapped_column(JSON(none_as_null=True), nullable=False)
     result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     source_revision: Mapped[str | None] = mapped_column(String(120))
+    source_tree_hash: Mapped[str | None] = mapped_column(String(64))
+    organization_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"))
+    project_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="RESTRICT"))
+    repository_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("project_repositories.id", ondelete="RESTRICT"))
+    execution_profile_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("project_execution_profiles.id", ondelete="RESTRICT"))
     provider: Mapped[str | None] = mapped_column(String(120))
     model: Mapped[str | None] = mapped_column(String(120))
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))

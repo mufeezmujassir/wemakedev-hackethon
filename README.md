@@ -36,7 +36,7 @@ The seed is synthetic demonstration data; see [Security](docs/SECURITY.md). The 
 
 ## Quality and CI
 
-GitHub Actions installs backend dependencies with Python 3.12, migrates a temporary SQLite database, runs the synthetic seed, backend pytest coverage and Ruff, then installs the Omega worker on Node 24 and runs TypeScript typecheck plus Vitest coverage. SonarQube Cloud receives backend XML and worker LCOV coverage, then the workflow checks the quality gate. Configure `SONAR_TOKEN` and `CI_SEED_PASSWORD` as repository secrets; no credentials are stored in the repository. `CI_SEED_PASSWORD` is used only for synthetic seed data. This describes configured checks only; it does not claim that CI, tests, or a Sonar quality gate have passed. Local Windows commands use the root `.venv` and `npm.cmd`; Docker/WSL are not required.
+GitHub Actions installs backend dependencies with Python 3.12, migrates temporary PromiseGate and MiniERP SQLite databases, runs both synthetic seeds, protected MiniERP/API tests and Ruff, then installs the MiniERP frontend and Omega worker on Node 24 for typechecks, Vitest coverage, and production builds. SonarQube Cloud receives backend, MiniERP Python, worker, and MiniERP frontend coverage, then the workflow checks the quality gate. Configure `SONAR_TOKEN` and `CI_SEED_PASSWORD` as repository secrets; no credentials are stored in the repository. `CI_SEED_PASSWORD` is used only for synthetic seed data. This describes configured checks only; it does not claim that CI, tests, or a Sonar quality gate have passed. Local Windows commands use the root `.venv` and `npm.cmd`; Docker/WSL are not required.
 
 ## Documentation
 
@@ -44,10 +44,12 @@ GitHub Actions installs backend dependencies with Python 3.12, migrates a tempor
 - [Phase 03 architecture](docs/PHASE_03_ARCHITECTURE.md)
 - [Agent workflow](docs/AGENT_WORKFLOW.md)
 - [Agent tools](docs/AGENT_TOOLS.md)
+- [Phase 03 implementation](docs/PHASE_03.md)
 - [Phase 03 verification](docs/PHASE_03_VERIFICATION.md)
 - [Database schema](docs/DATABASE_SCHEMA.md)
 - [API reference](docs/API_REFERENCE.md)
 - [Security](docs/SECURITY.md)
-- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [MiniERP Phase 02B](docs/PHASE_02B.md)
+	- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 
 Repairs must remain reviewable: the system must not automatically merge or deploy changes.

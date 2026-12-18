@@ -6,7 +6,7 @@ const ids = z.array(id).max(100);
 const strings = z.array(z.string().max(500)).max(100);
 
 export const triageSchema = z.strictObject({
-  classification: z.enum(["BUG", "FEATURE_REQUEST", "REQUIREMENT_CONFLICT", "INSUFFICIENT_INFORMATION", "CONFIGURATION_ISSUE"]),
+  classification: z.enum(["SUSPECTED_BUG", "FEATURE_REQUEST", "REQUIREMENT_CONFLICT", "INSUFFICIENT_INFORMATION", "CONFIGURATION_ISSUE", "USAGE_QUESTION", "DUPLICATE"]),
   summary: text,
   affected_modules: strings,
   priority_recommendation: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
@@ -16,7 +16,7 @@ export const triageSchema = z.strictObject({
   clarification_questions: strings,
   investigation_plan: strings,
   decision_summary: text,
-  recommended_action: z.enum(["INVESTIGATE", "REQUEST_CLARIFICATION", "HUMAN_REVIEW", "CONFIGURATION_REVIEW"]),
+  recommended_action: z.enum(["INVESTIGATE", "REQUEST_CLARIFICATION", "HUMAN_REVIEW", "CONFIGURATION_REVIEW", "SUPPORT_REVIEW"]),
 });
 
 export const investigationSchema = z.strictObject({
@@ -26,7 +26,7 @@ export const investigationSchema = z.strictObject({
   expected_behavior: z.string().max(4000),
   observed_behavior: z.string().max(4000),
   evidence_ids: ids,
-  suspected_root_cause: z.strictObject({ summary: z.string().max(4000), file_paths: strings, function_names: strings, evidence_ids: ids }),
+  suspected_root_cause: z.strictObject({ description: z.string().max(4000), file_paths: strings, function_names: strings, evidence_ids: ids }),
   potentially_affected_tenant_ids: ids,
   affected_requirement_ids: ids,
   recommended_regression_test_ids: ids,
@@ -41,7 +41,7 @@ export const verificationSchema = z.strictObject({
   validated_evidence_ids: ids,
   rejected_evidence_ids: ids,
   customer_impacts: z.array(z.strictObject({
-    tenant_id: id, requirement_ids: ids, impact: text,
+    tenant_id: id, requirement_ids: ids, potential_impact: text,
     risk_level: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
   })).max(100),
   required_regression_test_ids: ids,
@@ -55,11 +55,13 @@ export type Investigation = z.infer<typeof investigationSchema>;
 export type Verification = z.infer<typeof verificationSchema>;
 
 export function routeTriage(value: Triage) {
-  if (value.classification === "BUG" && value.recommended_action === "INVESTIGATE") return "INVESTIGATE";
+  if (value.classification === "SUSPECTED_BUG" && value.recommended_action === "INVESTIGATE") return "INVESTIGATE";
   if (value.classification === "INSUFFICIENT_INFORMATION" && value.recommended_action === "REQUEST_CLARIFICATION" && value.clarification_questions.length) return "AWAITING_CLARIFICATION";
-  if (value.classification === "FEATURE_REQUEST" && value.recommended_action === "HUMAN_REVIEW") return "FEATURE_REVIEW_REQUIRED";
-  if (value.classification === "REQUIREMENT_CONFLICT" && value.recommended_action === "HUMAN_REVIEW" && value.conflicting_requirement_ids.length) return "REQUIREMENT_REVIEW_REQUIRED";
+  if (value.classification === "FEATURE_REQUEST" && value.recommended_action === "HUMAN_REVIEW") return "FEATURE_NOT_AUTHORIZED";
+  if (value.classification === "REQUIREMENT_CONFLICT" && value.recommended_action === "HUMAN_REVIEW" && value.conflicting_requirement_ids.length) return "REQUIREMENT_CHANGE_BLOCKED";
   if (value.classification === "CONFIGURATION_ISSUE" && value.recommended_action === "CONFIGURATION_REVIEW") return "CONFIGURATION_REVIEW_REQUIRED";
+  if (value.classification === "USAGE_QUESTION" && value.recommended_action === "SUPPORT_REVIEW") return "SUPPORT_REVIEW_REQUIRED";
+  if (value.classification === "DUPLICATE" && value.recommended_action === "HUMAN_REVIEW") return "DUPLICATE_CONFIRMED";
   return "ESCALATED";
 }
 

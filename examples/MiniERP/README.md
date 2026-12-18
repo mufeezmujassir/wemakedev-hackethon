@@ -28,6 +28,12 @@ Set-Location examples/minierp
 
 Use a disposable absolute SQLite URL for CI and tests. Seeding is idempotent and does not reset changed inventory. Normal imports do not create tables; migration is explicit.
 
+## Phase 02B API and frontend
+
+Start the API from this directory with `..\..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001`. In another PowerShell terminal, run `Set-Location examples/MiniERP/frontend; npm.cmd install; npm.cmd run dev`. The frontend defaults to port 5174 and calls `http://127.0.0.1:8001`. Use `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run test`, and `npm.cmd run build` for frontend checks.
+
+Seeded synthetic actors use the development password expression `demo-` + `minierp` + `-2026`; never use these identities outside local synthetic demonstrations. PromiseGate ticket integration additionally requires `PROMISEGATE_SUPPORT_TOKEN` and an explicit `PROMISEGATE_TENANT_MAP` JSON mapping. MiniERP remains operational when that optional support service is unavailable.
+
 ## Benchmark defects
 
 - `MINIERP-BACKORDER-001`: authorized Wholesale B backorder is rejected by shared availability validation.

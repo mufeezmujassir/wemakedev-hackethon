@@ -94,8 +94,10 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/minierp-reproduction.log"
           test "$status" -eq 1
-          grep -q "collected 3 items" "$RUNNER_TEMP/minierp-reproduction.log"
           grep -q "3 failed" "$RUNNER_TEMP/minierp-reproduction.log"
+          grep -q "test_authorized_backorder" "$RUNNER_TEMP/minierp-reproduction.log"
+          grep -q "test_invoice_total_with_multiple_quantities" "$RUNNER_TEMP/minierp-reproduction.log"
+          grep -q "test_staff_cannot_override_negative_stock" "$RUNNER_TEMP/minierp-reproduction.log"
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
@@ -107,6 +109,22 @@ jobs:
       - name: Install Omega worker dependencies
         working-directory: apps/omega-worker
         run: npm ci
+
+      - name: Install MiniERP frontend dependencies
+        working-directory: examples/MiniERP/frontend
+        run: npm ci
+
+      - name: Typecheck MiniERP frontend
+        working-directory: examples/MiniERP/frontend
+        run: npm run typecheck
+
+      - name: Test MiniERP frontend with coverage
+        working-directory: examples/MiniERP/frontend
+        run: npm run coverage
+
+      - name: Build MiniERP frontend
+        working-directory: examples/MiniERP/frontend
+        run: npm run build
 
       - name: Typecheck Omega worker
         working-directory: apps/omega-worker

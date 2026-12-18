@@ -8,7 +8,7 @@ const envelope = z.object({ success: z.literal(true), data: z.unknown() });
 
 export type Job = z.infer<typeof jobSchema>;
 export type Claim = z.infer<typeof claimSchema>;
-export type Run = { id: string; job_id: string; run_number: number; status: string; current_stage: string; source_revision?: string | null; recovery_count?: number; input_snapshot?: unknown };
+export type Run = { id: string; job_id: string; run_number: number; status: string; current_stage: string; source_revision?: string | null; source_tree_hash?: string | null; recovery_count?: number; input_snapshot?: unknown };
 export type Evidence = { id: string; evidence_key: string; evidence_type: string; exit_code?: number | null; source_revision?: string | null; actual_result?: Record<string, unknown> | null };
 
 export class BackendClient {
@@ -56,10 +56,10 @@ export class BackendClient {
   context(claim: Claim): Promise<any> {
     return this.request(`/internal/jobs/${claim.id}/context`, "GET", undefined, undefined, claim) as Promise<any>;
   }
-  createRun(claim: Claim, sourceRevision: string | undefined, provider: string, model: string): Promise<Run> {
+  createRun(claim: Claim, sourceRevision: string | undefined, sourceTreeHash: string | undefined, provider: string, model: string): Promise<Run> {
     return this.request(`/internal/jobs/${claim.id}/runs`, "POST", {
       lease_token: claim.lease_token, worker_id: this.config.workerId,
-      source_revision: sourceRevision, provider_name: provider, model_name: model,
+      source_revision: sourceRevision, source_tree_hash: sourceTreeHash, provider_name: provider, model_name: model,
     }) as Promise<Run>;
   }
   latestRun(claim: Claim): Promise<Run> {
