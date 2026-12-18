@@ -45,7 +45,7 @@ npm.cmd --prefix apps\omega-worker run dev
 
 The backend is authoritative for job leases and investigation records. Omega's journal replays completed durable tasks by `threadId=agent_run_id`. On restart, the worker claims an expired job lease, reuses the compatible active run, verifies the source Git revision and deterministic source-tree hash, and resumes the unfinished stage. Existing step and evidence identities are deduplicated by the backend. A source or approved-requirement change makes the checkpoint incompatible and the job is failed rather than silently mixing evidence.
 
-The worker has no source-write, arbitrary-shell, Git push, Tirion, pull-request, merge, deployment, or requirement-approval capability. `READY_FOR_REPAIR` is an evidence-backed handoff recommendation only; Phase 04 owns repair dispatch.
+Phase 05 adds an authorization-bound repair boundary under `src/repair/`: detached candidate workspaces, independent diff validation, and the installed Tirion headless runner. It remains disabled unless `TIRION_EXECUTABLE` is configured and a passed Promise Gate repair run is created. The runner does not receive GitHub credentials and does not commit, push, merge or deploy. `ALLOW_AUTONOMOUS_PR_CREATION` defaults to false.
 
 ## Proof and framework artifacts
 

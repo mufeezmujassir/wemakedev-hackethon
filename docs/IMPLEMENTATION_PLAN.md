@@ -29,7 +29,15 @@ The checked-in backend now contains the eight ORM entities (`Tenant`, `User`, `T
 - Generate overnight reports solely from durable observed events and verified test/analysis output.
 - Add operational monitoring, retention and deletion rules, backup/restore validation, and production security/privacy review.
 
+## Phase 04 status
+
+- Deterministic pre-repair authorization and post-repair candidate evaluation: implemented in `apps/backend/app/services/promise_gate.py`.
+- Requirement snapshot persistence and audit records: migration `20260401_05` implemented.
+- Gate APIs and deterministic fixture coverage: implemented; Tirion dispatch and Phase 05 remain pending.
+- Live Phase 03C/03D Investigation and Verification remain blocked by the documented Groq capacity limitation.
+- Phase 05 repair persistence and supervised Tirion boundary are implemented; live smoke reached Groq but was rejected at 12,779 requested ITPM tokens against a 7,000 limit, GitHub auth returns 401, and the complete dispatcher remains pending.
+
 ## Release invariants
 
-Never weaken tests or quality gates, change approved requirements without authorization, expose customer data or secrets, fabricate agent activity/results/logs, automatically merge or deploy, or allow unbounded retries. Provider failures must be classified and transient capacity failures deferred without consuming investigation attempts. Vortex remains deferred; SonarQube CI verification remains mandatory.
+Never weaken tests or quality gates, change approved requirements without authorization, expose customer data or secrets, fabricate agent activity/results/logs, automatically merge or deploy, or allow unbounded retries. Provider failures must be classified and transient capacity failures deferred without consuming investigation attempts. Repair authorization must pass the deterministic Customer Promise Gate before any future Tirion handoff. Vortex remains deferred; SonarQube CI verification remains mandatory.
 

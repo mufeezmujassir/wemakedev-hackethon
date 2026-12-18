@@ -16,7 +16,7 @@ The initial deployment supports local managed workspaces. Remote Git/GitHub prov
 
 Requirements can be organization, project, or customer scoped. Active approved versions are supplied to the agents as read-only context. A replacement is a new version approved by an authorized human; the existing version is superseded rather than edited. Applicable requirement IDs are checked deterministically before investigation evidence can become a repair handoff.
 
-The autonomous policy is `BUG_FIX_ONLY`. Feature requests, requirement conflicts, undocumented behavior, unauthorized projects, inactive repositories, missing profiles, and insufficient evidence are review outcomes—not repair authorization. `READY_FOR_REPAIR` means an evidence-backed handoff for a later phase; it does not merge, deploy, or modify source.
+The autonomous policy is `BUG_FIX_ONLY`. Feature requests, requirement conflicts, undocumented behavior, unauthorized projects, inactive repositories, missing profiles, and insufficient evidence are review outcomes—not repair authorization. Phase 04 persists a requirement snapshot and applies the deterministic Customer Promise Gate before any repair handoff. `READY_FOR_REPAIR` means an evidence-backed handoff for a later phase; it does not merge, deploy, or modify source.
 
 ## MiniERP and future projects
 

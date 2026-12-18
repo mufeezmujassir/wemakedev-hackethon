@@ -126,8 +126,23 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
     const ready = contextSnapshot.project?.execution_policy === "BUG_FIX_ONLY" &&
       triage.classification === "SUSPECTED_BUG" && triage.relevant_requirement_ids.length > 0 &&
       verification.recommended_action === "READY_FOR_REPAIR" && realFailure;
-    const outcome = ready ? "READY_FOR_REPAIR" : investigation.reproduction_status === "NOT_REPRODUCED" ? "NOT_REPRODUCED" : "ESCALATED";
-    return finalizeTask(outcome, { triage, investigation, verification, evidence_ids: [...observed] });
+    let outcome = investigation.reproduction_status === "NOT_REPRODUCED" ? "NOT_REPRODUCED" : "ESCALATED";
+    let gate: { decision: string; id: string; blocking_reasons: string[] } | undefined;
+    if (ready) {
+      const rootCause = investigation.suspected_root_cause;
+      const scope = {
+        source_paths: rootCause.file_paths,
+        proposed_strategy: investigation.proposed_repair_strategy,
+        requirement_ids: investigation.affected_requirement_ids.length ? investigation.affected_requirement_ids : triage.relevant_requirement_ids,
+        expected_behavior: investigation.expected_behavior,
+        observed_behavior: investigation.observed_behavior,
+        protected_test_ids: investigation.recommended_regression_test_ids,
+        policy: "BUG_FIX_ONLY",
+      };
+      gate = await backend.authorizeRepair(claim, run, { repair_scope: scope });
+      outcome = gate.decision === "PASSED" ? "REPAIR_AUTHORIZED" : "REPAIR_BLOCKED";
+    }
+    return finalizeTask(outcome, { triage, investigation, verification, gate, evidence_ids: [...observed] });
   });
   await backend.patchRun(claim, run, { status: "RUNNING", current_stage: "CONTEXT_LOADING" });
   await flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });

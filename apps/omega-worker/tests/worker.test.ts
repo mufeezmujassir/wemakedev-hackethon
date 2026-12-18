@@ -9,6 +9,7 @@ import { assertContained, readSource, runApprovedTest, safePath } from "../src/s
 import { sourceTreeHash } from "../src/tree-hash.js";
 import { resolveProjectRuntime } from "../src/runtime.js";
 import { boundedBackoffMs, classifyProviderError, retryAfterMs, withinTokenBudget } from "../src/provider-resilience.js";
+import { validateDiff, safeCandidatePath } from "../src/repair/diff-validator.js";
 import { routeTriage, triageSchema, validateEvidence } from "../src/schemas.js";
 
 const temp: string[] = [];
@@ -46,6 +47,14 @@ test("provider backoff is bounded and context budgets reject oversized payloads"
   expect(boundedBackoffMs(20, 1000, 5000, 0.5)).toBeLessThanOrEqual(5000);
   expect(withinTokenBudget("a".repeat(404), 100, 100)).toBe(false);
   expect(withinTokenBudget("a".repeat(400), 100, 200)).toBe(true);
+});
+
+test("repair diff validation rejects protected and out-of-scope changes", () => {
+  const result = validateDiff(["app/orders.py", "tests/test_orders.py", "README.md"], ["app/orders.py"], ["tests", ".env"]);
+  expect(result.valid).toBe(false);
+  expect(result.protected).toContain("tests/test_orders.py");
+  expect(result.unauthorized).toContain("README.md");
+  expect(() => safeCandidatePath("C:/repairs/candidate", "../outside.py")).toThrow();
 });
 
 test("commercial runtime rejects legacy fallback without trusted project context", async () => {

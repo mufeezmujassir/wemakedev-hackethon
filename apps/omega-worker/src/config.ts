@@ -34,6 +34,11 @@ const schema = z.object({
   OMEGA_MODEL_CALL_BUDGET: z.coerce.number().int().min(1).default(12),
   OMEGA_INPUT_TOKEN_BUDGET: z.coerce.number().int().min(256).default(12000),
   OMEGA_OUTPUT_TOKEN_BUDGET: z.coerce.number().int().min(128).default(2000),
+  TIRION_EXECUTABLE: z.string().optional(),
+  TIRION_REPAIR_TIMEOUT_MS: z.coerce.number().int().min(1000).default(600000),
+  REPAIR_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(2).default(2),
+  REPAIR_MAX_OUTPUT_BYTES: z.coerce.number().int().min(1024).max(1048576).default(65536),
+  ALLOW_AUTONOMOUS_PR_CREATION: z.enum(["true", "false"]).default("false"),
 });
 
 export type WorkerConfig = ReturnType<typeof loadConfig>;
@@ -79,5 +84,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     modelCallBudget: values.OMEGA_MODEL_CALL_BUDGET,
     inputTokenBudget: values.OMEGA_INPUT_TOKEN_BUDGET,
     outputTokenBudget: values.OMEGA_OUTPUT_TOKEN_BUDGET,
+    tirionExecutable: values.TIRION_EXECUTABLE ? resolve(projectRoot, values.TIRION_EXECUTABLE) : undefined,
+    repairTimeoutMs: values.TIRION_REPAIR_TIMEOUT_MS,
+    repairMaxAttempts: values.REPAIR_MAX_ATTEMPTS,
+    maxRepairOutputBytes: values.REPAIR_MAX_OUTPUT_BYTES,
+    allowAutonomousPrCreation: values.ALLOW_AUTONOMOUS_PR_CREATION === "true",
   };
 }
