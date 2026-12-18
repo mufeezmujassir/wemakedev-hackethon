@@ -147,6 +147,12 @@ class Failure(Lease):
     error_message: str = Field(max_length=500)
 
 
+class Deferral(Lease):
+    error_code: str = Field(max_length=100)
+    error_message: str = Field(max_length=500)
+    scheduled_at: str
+
+
 class WorkerEvent(Lease):
     source_event_id: str = Field(min_length=1, max_length=200)
     action: str = Field(min_length=1, max_length=100)

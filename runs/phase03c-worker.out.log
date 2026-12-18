@@ -1,0 +1,13 @@
+
+> dev
+> tsx src/index.ts
+
+{"timestamp":"2026-12-18T11:41:51.231Z","event_type":"WORKER_STARTED","worker_id":"promisegate-worker-01","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:41:51.454Z","event_type":"JOB_CLAIMED","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"CLAIMED"}
+{"timestamp":"2026-12-18T11:41:51.455Z","event_type":"AGENT_STARTED","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","stage":"CONTEXT_LOADING","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:41:56.481Z","event_type":"JOB_HEARTBEAT","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:42:01.479Z","event_type":"JOB_HEARTBEAT","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:42:06.482Z","event_type":"JOB_HEARTBEAT","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:42:11.501Z","event_type":"JOB_HEARTBEAT","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:42:16.505Z","event_type":"JOB_HEARTBEAT","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"RUNNING"}
+{"timestamp":"2026-12-18T11:42:21.518Z","event_type":"JOB_HEARTBEAT","worker_id":"promisegate-worker-01","job_id":"03c01ea2-30df-4b80-bd40-6073f1ede259","ticket_id":"c796620a-226b-45e3-a687-2c4a2f47bca4","status":"RUNNING"}

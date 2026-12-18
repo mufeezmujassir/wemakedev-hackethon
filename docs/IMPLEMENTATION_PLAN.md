@@ -31,5 +31,5 @@ The checked-in backend now contains the eight ORM entities (`Tenant`, `User`, `T
 
 ## Release invariants
 
-Never weaken tests or quality gates, change approved requirements without authorization, expose customer data or secrets, fabricate agent activity/results/logs, automatically merge or deploy, or allow unbounded retries. Vortex remains deferred; SonarQube CI verification remains mandatory.
+Never weaken tests or quality gates, change approved requirements without authorization, expose customer data or secrets, fabricate agent activity/results/logs, automatically merge or deploy, or allow unbounded retries. Provider failures must be classified and transient capacity failures deferred without consuming investigation attempts. Vortex remains deferred; SonarQube CI verification remains mandatory.
 

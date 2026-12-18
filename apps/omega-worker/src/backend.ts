@@ -53,6 +53,10 @@ export class BackendClient {
     return this.request(`/internal/jobs/${claim.id}/fail`, "POST", {
       lease_token: claim.lease_token, error_code: code, error_message: "Investigation stopped; inspect run status" });
   }
+  defer(claim: Claim, code: string, scheduledAt: string) {
+    return this.request(`/internal/jobs/${claim.id}/defer`, "POST", {
+      lease_token: claim.lease_token, error_code: code, error_message: "Provider capacity temporarily unavailable", scheduled_at: scheduledAt });
+  }
   context(claim: Claim): Promise<any> {
     return this.request(`/internal/jobs/${claim.id}/context`, "GET", undefined, undefined, claim) as Promise<any>;
   }

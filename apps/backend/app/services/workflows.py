@@ -220,6 +220,18 @@ def update_job(db, job_id, data, action):
         values = {"status": "COMPLETED", "completed_at": instant, "result_payload": data.result_payload,
                   "omega_run_id": data.omega_run_id, "checkpoint_reference": data.checkpoint_reference}
         event = "JOB_COMPLETED"
+    elif action == "defer":
+        from datetime import datetime
+        try:
+            scheduled_at = datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise DomainError("INVALID_PAYLOAD", "Valid scheduled_at required", 400) from exc
+        if scheduled_at <= instant:
+            raise DomainError("INVALID_PAYLOAD", "Deferral must be in the future", 400)
+        values = {"status": "RETRY_PENDING", "scheduled_at": scheduled_at, "error_code": data.error_code,
+                  "error_message": data.error_message[:500], "lease_token": None, "worker_id": None,
+                  "lease_expires_at": None, "heartbeat_at": None}
+        event = "JOB_DEFERRED"
     else:
         values = {"status": "FAILED", "completed_at": instant, "error_code": data.error_code,
                   "error_message": data.error_message[:500]}

@@ -50,6 +50,7 @@ export async function resolveProjectRuntime(config: WorkerConfig, context: Proje
     executablePath,
     runnerType: context.execution_profile.runner_type,
     approvedTestRoots: context.execution_profile.approved_test_roots,
+    allowedSourceRoots: context.execution_profile.allowed_source_roots,
     protectedPaths: context.execution_profile.protected_paths,
     toolTimeoutMs: context.execution_profile.timeout_seconds * 1000,
     maxOutputBytes: context.execution_profile.output_limit_bytes,

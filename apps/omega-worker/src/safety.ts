@@ -20,6 +20,10 @@ export function assertContained(base: string, target: string) {
 }
 
 export async function readSource(config: WorkerConfig, path: string) {
+  const normalized = path.replaceAll("\\", "/");
+  if (!config.allowedSourceRoots.some(root => normalized.startsWith(`${root.replaceAll("\\", "/")}/`))) {
+    throw new Error("Source is outside approved profile roots");
+  }
   const target = await safePath(config.targetRepoPath, path);
   if (!/\.(py|ts|tsx|js|json|md)$/.test(target)) throw new Error("Source type not allowed");
   if ((await stat(target)).size > config.maxOutputBytes) throw new Error("Source exceeds output limit");

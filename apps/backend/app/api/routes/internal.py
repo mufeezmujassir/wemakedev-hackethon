@@ -13,6 +13,7 @@ from app.schemas.requests import (
     Claim,
     Completion,
     Failure,
+    Deferral,
     Lease,
     Progress,
     WorkerEvent,
@@ -56,6 +57,11 @@ def complete(id: UUID, data: Completion, db: Session = Depends(get_db)):
 @router.post("/{id}/fail")
 def fail(id: UUID, data: Failure, db: Session = Depends(get_db)):
     return ok(update_job(db, id, data, "fail"))
+
+
+@router.post("/{id}/defer")
+def defer(id: UUID, data: Deferral, db: Session = Depends(get_db)):
+    return ok(update_job(db, id, data, "defer"))
 
 
 @router.post("/{id}/events")

@@ -158,7 +158,10 @@ def add_step(db, run_id, data):
         AgentExecutionStep.step_key == data.step_key, AgentExecutionStep.attempt_number == data.attempt_number))
     fields = data.model_dump(exclude={"worker_id", "lease_token"})
     if existing:
-        if all(getattr(existing, k) == v for k, v in fields.items()):
+        if all(getattr(existing, k) == v for k, v in fields.items()) or (
+            run.recovery_count > 0 and existing.status == "RUNNING" and data.status == "RUNNING"
+            and existing.step_key == data.step_key and existing.agent_name == data.agent_name
+        ):
             db.commit()
             return existing
         raise DomainError("CONFLICT", "Step identity already used", 409)

@@ -196,6 +196,29 @@ def test_reclaim_recovers_previous_run_and_fences_writes(client, db, identities)
     assert client.post(prefix, json=new, headers=WORKER).json()["data"]["id"] == current.json()["data"]["id"]
 
 
+def test_reclaimed_running_step_reuses_identity_without_duplicate(client, db, identities):
+    _, _, customer, _, _, _ = identities
+    job, _, first, _ = claimed(client, db, customer)
+    prefix = f"/api/v1/internal/jobs/{job.id}/runs"
+    run_id = client.post(prefix, json=first, headers=WORKER).json()["data"]["id"]
+    path = f"/api/v1/internal/runs/{run_id}/steps"
+    original = first | {"step_key": "investigate-v1", "sequence_number": 3,
+                        "agent_name": "INVESTIGATION_AGENT", "step_type": "AGENT_EXECUTION",
+                        "status": "RUNNING", "input_summary": {"stage": "investigate-v1"}}
+    step = client.post(path, json=original, headers=WORKER).json()["data"]
+    job.lease_expires_at = now() - timedelta(seconds=1)
+    db.commit()
+    claim = client.post(f"/api/v1/internal/jobs/{job.id}/claim", json={"worker_id": "w2"}, headers=WORKER)
+    assert claim.status_code == 200
+    recovered = {"worker_id": "w2", "lease_token": claim.json()["data"]["lease_token"]}
+    assert client.post(prefix, json=recovered, headers=WORKER).json()["data"]["id"] == run_id
+    replay = client.post(path, json=original | recovered | {"sequence_number": 1}, headers=WORKER)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["data"]["id"] == step["id"]
+    assert db.scalar(select(AgentRun).where(AgentRun.id == UUID(run_id))).total_steps == 1
+    assert len(db.scalars(select(AgentExecutionStep).where(AgentExecutionStep.run_id == UUID(run_id))).all()) == 1
+
+
 def test_frozen_migration_and_downgrade(tmp_path, monkeypatch):
     from app.core.config import get_settings
 

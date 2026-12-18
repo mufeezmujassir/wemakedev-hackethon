@@ -4,8 +4,12 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 export const projectRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
-const envFile = resolve(projectRoot, ".env");
-if (existsSync(envFile)) process.loadEnvFile(envFile);
+const rootEnvFile = resolve(projectRoot, ".env");
+if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+const workerEnvFile = resolve(projectRoot, "apps/omega-worker/.env");
+const inheritedInternalToken = process.env.INTERNAL_API_TOKEN;
+if (existsSync(workerEnvFile)) process.loadEnvFile(workerEnvFile);
+if (inheritedInternalToken) process.env.INTERNAL_API_TOKEN = inheritedInternalToken;
 
 const schema = z.object({
   BACKEND_BASE_URL: z.url().default("http://127.0.0.1:8000"),
@@ -25,6 +29,11 @@ const schema = z.object({
   LLM_MODEL: z.string().optional(),
   OMEGA_MODEL: z.string().optional(),
   OMEGA_MODEL_API_KEY: z.string().min(1),
+  OMEGA_PROVIDER_COOLDOWN_MS: z.coerce.number().int().min(1000).default(60000),
+  OMEGA_PROVIDER_MAX_DEFERRALS: z.coerce.number().int().min(0).max(10).default(3),
+  OMEGA_MODEL_CALL_BUDGET: z.coerce.number().int().min(1).default(12),
+  OMEGA_INPUT_TOKEN_BUDGET: z.coerce.number().int().min(256).default(12000),
+  OMEGA_OUTPUT_TOKEN_BUDGET: z.coerce.number().int().min(128).default(2000),
 });
 
 export type WorkerConfig = ReturnType<typeof loadConfig>;
@@ -60,9 +69,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     runnerType: "PYTEST" as "PYTEST" | "NPM_TEST" | "VITEST",
     workingDirectory: resolve(projectRoot, values.TARGET_REPO_PATH),
     approvedTestRoots: ["tests"],
+    allowedSourceRoots: ["app"],
     protectedPaths: [".env", ".git", "data"],
     allowedTests: values.OMEGA_ALLOWED_TESTS.split(",").map(s => s.trim()).filter(Boolean),
     model,
     modelApiKey: values.OMEGA_MODEL_API_KEY,
+    providerCooldownMs: values.OMEGA_PROVIDER_COOLDOWN_MS,
+    providerMaxDeferrals: values.OMEGA_PROVIDER_MAX_DEFERRALS,
+    modelCallBudget: values.OMEGA_MODEL_CALL_BUDGET,
+    inputTokenBudget: values.OMEGA_INPUT_TOKEN_BUDGET,
+    outputTokenBudget: values.OMEGA_OUTPUT_TOKEN_BUDGET,
   };
 }

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.common import listing, ok, page_params
-from app.api.dependencies import staff, worker
+from app.api.dependencies import current_user, staff, worker
 from app.core.database import get_db
 from app.core.exceptions import DomainError
 from app.models import (
@@ -15,6 +15,7 @@ from app.models import (
     AgentRun,
     InvestigationEvidence,
     Ticket,
+    User,
 )
 from app.repositories.agent_runs import context, latest
 from app.schemas.agent_runs import (
@@ -25,6 +26,8 @@ from app.schemas.agent_runs import (
     StepPatch,
 )
 from app.services import agent_runs as service
+from app.services.commercial import project_access
+from app.services.workflows import audit, now
 
 internal = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(worker)])
 review = APIRouter(prefix="/agent-runs", tags=["agent-runs"], dependencies=[Depends(staff)])
@@ -95,6 +98,21 @@ def list_worker_evidence(run_id: UUID, identity: RunCreate = Depends(read_identi
 @review.get("")
 def runs(p: tuple = Depends(page_params), db: Session = Depends(get_db)):
     return listing(db, select(AgentRun).order_by(AgentRun.created_at.desc()), AgentRun, *p)
+
+
+@review.post("/jobs/{job_id}/retry")
+def retry_failed_job(job_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = required(db, AgentJob, job_id)
+    if user.role != "ADMIN" or job.project_id is None:
+        raise DomainError("FORBIDDEN", "Platform administrator and project ownership required", 403)
+    project_access(db, job.project_id, user, write=True)
+    if job.status != "FAILED" or job.attempt_count >= job.max_attempts:
+        raise DomainError("INVALID_STATE", "Only bounded failed jobs can be retried", 409)
+    job.status = "RETRY_PENDING"
+    job.scheduled_at = now()
+    audit(db, "JOB_RETRY_APPROVED", job, actor=user, ticket_id=job.ticket_id, job_id=job.id)
+    db.commit()
+    return ok(job)
 
 
 @review.get("/{run_id}")

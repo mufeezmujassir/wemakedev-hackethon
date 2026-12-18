@@ -5,6 +5,7 @@ import type { BackendClient, Claim, Run } from "./backend.js";
 import type { WorkerConfig } from "./config.js";
 import { readSource, runApprovedTest } from "./safety.js";
 import { investigationSchema, triageSchema, verificationSchema } from "./schemas.js";
+import { classifyProviderError, ProviderResilienceError, withinTokenBudget } from "./provider-resilience.js";
 
 function evidenceKey(kind: string, value: string) {
   return createHash("sha256").update(`${kind}:${value}`).digest("hex").slice(0, 48);
@@ -63,9 +64,17 @@ export function createInvestigationAgents(config: WorkerConfig, backend: Backend
     ],
   });
   const identity = { sessionId: run.id, userId: config.workerId, orgId: claim.ticket_id, workspaceId: run.id, signal, maxHandoffs: 0, maxToolCalls: 4 };
+  let modelCalls = 0;
+  const invoke = async <T>(agentId: "triage" | "investigation" | "verification", context: unknown, schema: z.ZodType<T>): Promise<T> => {
+    const input = JSON.stringify(context);
+    if (++modelCalls > config.modelCallBudget) throw new ProviderResilienceError({ kind: "PERMANENT_APPLICATION", message: "Configured model-call budget exceeded" });
+    if (!withinTokenBudget(input, config.outputTokenBudget, config.inputTokenBudget)) throw new ProviderResilienceError({ kind: "PERMANENT_APPLICATION", message: "Authorized model context exceeds configured input budget" });
+    try { return schema.parse((await app.runJson(agentId, input, { ...identity, output: schema, maxRepairs: 1 })).value); }
+    catch (error) { throw new ProviderResilienceError(classifyProviderError(error)); }
+  };
   return {
-    triage: async (context: unknown) => triageSchema.parse((await app.runJson("triage", JSON.stringify(context), { ...identity, output: triageSchema, maxRepairs: 1 })).value),
-    investigate: async (context: unknown) => investigationSchema.parse((await app.runJson("investigation", JSON.stringify(context), { ...identity, output: investigationSchema, maxRepairs: 1 })).value),
-    verify: async (context: unknown) => verificationSchema.parse((await app.runJson("verification", JSON.stringify(context), { ...identity, output: verificationSchema, maxRepairs: 1 })).value),
+    triage: async (context: unknown) => invoke("triage", context, triageSchema),
+    investigate: async (context: unknown) => invoke("investigation", context, investigationSchema),
+    verify: async (context: unknown) => invoke("verification", context, verificationSchema),
   };
 }

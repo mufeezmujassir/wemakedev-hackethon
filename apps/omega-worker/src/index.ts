@@ -2,6 +2,7 @@ import { BackendClient, type Claim } from "./backend.js";
 import { loadConfig } from "./config.js";
 import { executeInvestigation, openJournal } from "./workflow.js";
 import { createLogger } from "./logger.js";
+import { boundedBackoffMs, ProviderResilienceError } from "./provider-resilience.js";
 
 const config = loadConfig();
 const logger = createLogger(config);
@@ -22,6 +23,9 @@ async function sleep(ms: number) {
     shutdown.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
   });
 }
+
+const providerDeferrals = new Map<string, number>();
+let providerCooldownUntil = 0;
 
 async function processJob(claim: Claim) {
   const job = new AbortController();
@@ -48,11 +52,28 @@ async function processJob(claim: Claim) {
       log("WORKER_RECOVERED", { job_id: claim.id, ticket_id: claim.ticket_id, run_id: run.id, status: "RESUMED", recovery_count: run.recovery_count });
     }
     log("JOB_COMPLETED", { job_id: claim.id, ticket_id: claim.ticket_id, run_id: run.id, status: "COMPLETED" });
-  } catch {
-    log("JOB_FAILED", { job_id: claim.id, ticket_id: claim.ticket_id, error_code: lostLease ? "LEASE_LOST" : "INVESTIGATION_FAILED" });
-    if (!lostLease) {
-      try { await backend.fail(claim, job.signal.aborted ? "DEADLINE_EXCEEDED" : "INVESTIGATION_FAILED"); }
-      catch { log("job_failure_report_rejected", { job_id: claim.id }); }
+  } catch (error) {
+    const failure = error instanceof ProviderResilienceError ? error.failure : undefined;
+    const transient = failure && ["RATE_LIMITED", "NETWORK_TIMEOUT", "TEMPORARY_OUTAGE"].includes(failure.kind);
+    if (transient && !lostLease) {
+      const count = providerDeferrals.get(claim.id) ?? 0;
+      if (count < config.providerMaxDeferrals) {
+        const delay = failure.retryAfterMs ?? boundedBackoffMs(count, config.providerCooldownMs, config.providerCooldownMs * 8);
+        providerDeferrals.set(claim.id, count + 1);
+        providerCooldownUntil = Math.max(providerCooldownUntil, Date.now() + delay);
+        log("PROVIDER_RATE_LIMITED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "DEFERRED", error_code: failure.kind });
+        log("PROVIDER_COOLDOWN_STARTED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "WAITING" });
+        try { await backend.defer(claim, `PROVIDER_${failure.kind}`, new Date(Date.now() + delay).toISOString()); log("JOB_DEFERRED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "RETRY_PENDING" }); }
+        catch { log("job_deferral_rejected", { job_id: claim.id, ticket_id: claim.ticket_id }); }
+      } else {
+        try { await backend.fail(claim, "PROVIDER_DEFERRAL_LIMIT"); } catch { log("job_failure_report_rejected", { job_id: claim.id }); }
+      }
+    } else {
+      log("JOB_FAILED", { job_id: claim.id, ticket_id: claim.ticket_id, error_code: lostLease ? "LEASE_LOST" : failure?.kind ?? "INVESTIGATION_FAILED" });
+      if (!lostLease) {
+        try { await backend.fail(claim, job.signal.aborted ? "DEADLINE_EXCEEDED" : failure?.kind ?? "INVESTIGATION_FAILED"); }
+        catch { log("job_failure_report_rejected", { job_id: claim.id }); }
+      }
     }
   } finally {
     clearInterval(heartbeat);
@@ -66,6 +87,7 @@ try {
   log("WORKER_STARTED", { status: "RUNNING" });
   while (!shutdown.signal.aborted) {
     try {
+      if (Date.now() < providerCooldownUntil) { await sleep(Math.min(providerCooldownUntil - Date.now(), config.pollIntervalMs)); continue; }
       const jobs = await backend.pending(shutdown.signal);
       if (jobs.length === 0) log("WORKER_IDLE", { status: "IDLE" });
       for (const job of jobs) {

@@ -8,6 +8,7 @@ import { loadConfig, projectRoot } from "../src/config.js";
 import { assertContained, readSource, runApprovedTest, safePath } from "../src/safety.js";
 import { sourceTreeHash } from "../src/tree-hash.js";
 import { resolveProjectRuntime } from "../src/runtime.js";
+import { boundedBackoffMs, classifyProviderError, retryAfterMs, withinTokenBudget } from "../src/provider-resilience.js";
 import { routeTriage, triageSchema, validateEvidence } from "../src/schemas.js";
 
 const temp: string[] = [];
@@ -31,6 +32,20 @@ test("configuration is root-relative and rejects missing secrets/models", () => 
   expect(loadConfig({ ...baseEnv, BACKEND_URL: "http://127.0.0.1:8000", MODEL_PROVIDER: "openai", MODEL_NAME: "test-model", MODEL_API_KEY: "alias-key", BACKEND_BASE_URL: undefined, OMEGA_MODEL_API_KEY: undefined, LLM_PROVIDER: undefined, LLM_MODEL: undefined }).backendBaseUrl).toBe("http://127.0.0.1:8000");
   expect(() => loadConfig({ OMEGA_MODEL: "echo:test" })).toThrow();
   expect(() => loadConfig({ ...baseEnv, OMEGA_MODEL: "echo:test" })).toThrow();
+});
+
+test("classifies provider failures and respects retry-after", () => {
+  expect(classifyProviderError({ status: 429, response: { headers: new Headers({ "retry-after": "3" }) }, message: "rate limit" })).toMatchObject({ kind: "RATE_LIMITED", retryAfterMs: 3000 });
+  expect(classifyProviderError({ status: 401, message: "invalid api key" }).kind).toBe("INVALID_CREDENTIALS");
+  expect(classifyProviderError({ status: 403, message: "forbidden" }).kind).toBe("ACCESS_RESTRICTED");
+  expect(classifyProviderError({ code: "ETIMEDOUT", message: "timeout" }).kind).toBe("NETWORK_TIMEOUT");
+  expect(retryAfterMs({ "Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT" }, Date.parse("Wed, 21 Oct 2015 07:27:00 GMT"))).toBe(60000);
+});
+
+test("provider backoff is bounded and context budgets reject oversized payloads", () => {
+  expect(boundedBackoffMs(20, 1000, 5000, 0.5)).toBeLessThanOrEqual(5000);
+  expect(withinTokenBudget("a".repeat(404), 100, 100)).toBe(false);
+  expect(withinTokenBudget("a".repeat(400), 100, 200)).toBe(true);
 });
 
 test("commercial runtime rejects legacy fallback without trusted project context", async () => {
@@ -60,10 +75,13 @@ test("untrusted or fabricated evidence cannot authorize repair", () => {
 
 test("source reads block traversal, secrets and resolved-path escape", async () => {
   const root = await fixture();
-  await writeFile(join(root, "good.py"), "stock = 1\n");
+  await mkdir(join(root, "app"));
+  await writeFile(join(root, "app", "good.py"), "stock = 1\n");
+  await writeFile(join(root, "other.py"), "out_of_scope = true\n");
   await writeFile(join(root, ".env"), "SECRET=hidden\n");
   const config = { ...loadConfig(baseEnv), targetRepoPath: root };
-  expect(await readSource(config, "good.py")).toContain("stock");
+  expect(await readSource(config, "app/good.py")).toContain("stock");
+  await expect(readSource(config, "other.py")).rejects.toThrow("outside approved profile roots");
   await expect(safePath(root, "../outside.py")).rejects.toThrow();
   await expect(readSource(config, ".env")).rejects.toThrow();
   const outside = await fixture();
