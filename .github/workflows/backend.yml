@@ -58,6 +58,45 @@ jobs:
       - name: Run backend tests and write coverage XML
         run: python -m pytest tests --cov=app --cov-report=xml:coverage.xml --cov-report=term-missing
 
+      - name: Migrate isolated MiniERP database
+        working-directory: examples/MiniERP
+        env:
+          MINIERP_DATABASE_URL: sqlite:////tmp/promisegate-minierp-ci.sqlite
+        run: python -m alembic upgrade head
+
+      - name: Seed isolated MiniERP database twice
+        working-directory: examples/MiniERP
+        env:
+          MINIERP_DATABASE_URL: sqlite:////tmp/promisegate-minierp-ci.sqlite
+        run: |
+          python -m app.seed
+          python -m app.seed
+
+      - name: Lint MiniERP
+        working-directory: examples/MiniERP
+        run: python -m ruff check app tests migrations
+
+      - name: Run MiniERP protected regressions and coverage
+        working-directory: examples/MiniERP
+        env:
+          MINIERP_DATABASE_URL: sqlite:////tmp/promisegate-minierp-ci.sqlite
+        run: python -m pytest tests --ignore=tests/reproduction --cov=app --cov-report=xml:coverage.xml --cov-report=term-missing
+
+      - name: Verify MiniERP known-defect benchmark contract
+        working-directory: examples/MiniERP
+        env:
+          MINIERP_DATABASE_URL: sqlite:////tmp/promisegate-minierp-ci.sqlite
+        shell: bash
+        run: |
+          set +e
+          python -m pytest tests/reproduction -q > "$RUNNER_TEMP/minierp-reproduction.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/minierp-reproduction.log"
+          test "$status" -eq 1
+          grep -q "collected 3 items" "$RUNNER_TEMP/minierp-reproduction.log"
+          grep -q "3 failed" "$RUNNER_TEMP/minierp-reproduction.log"
+
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:

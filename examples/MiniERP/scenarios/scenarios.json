@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "scenario_id": "MINIERP-BACKORDER-001",
+      "tenant_code": "WHOLESALE_B",
+      "ticket_reference": "PG-DEMO-001",
+      "requirement_keys": ["PG-R003", "PG-R004"],
+      "module": "orders",
+      "reproduction_test": "tests/reproduction/test_backorder_defect.py::test_authorized_backorder",
+      "protected_regression_tests": ["tests/test_orders.py::test_unauthorized_wholesale_backorder_rejected"]
+    },
+    {
+      "scenario_id": "MINIERP-INVOICE-001",
+      "tenant_code": "RETAIL_A",
+      "ticket_reference": "PG-DEMO-002",
+      "requirement_keys": ["PG-R007"],
+      "module": "invoices",
+      "reproduction_test": "tests/reproduction/test_invoice_defect.py::test_invoice_total_with_multiple_quantities",
+      "protected_regression_tests": ["tests/test_invoices.py::test_invoice_for_approved_order_and_single_quantity"]
+    },
+    {
+      "scenario_id": "MINIERP-STOCK-OVERRIDE-001",
+      "tenant_code": "SUPERMARKET_C",
+      "ticket_reference": "PG-DEMO-003",
+      "requirement_keys": ["PG-R005"],
+      "module": "inventory",
+      "reproduction_test": "tests/reproduction/test_stock_override_defect.py::test_staff_cannot_override_negative_stock",
+      "protected_regression_tests": ["tests/test_inventory.py::test_manager_supermarket_override_is_permitted"]
+    },
+    {
+      "scenario_id": "MINIERP-RETAIL-NEGATIVE-001",
+      "tenant_code": "RETAIL_A",
+      "ticket_reference": "PG-DEMO-004",
+      "requirement_keys": ["PG-R001", "PG-R010"],
+      "module": "inventory",
+      "reproduction_test": null,
+      "protected_regression_tests": ["tests/test_inventory.py::test_retail_rejects_negative_inventory"]
+    },
+    {
+      "scenario_id": "MINIERP-FEATURE-001",
+      "tenant_code": "WHOLESALE_B",
+      "ticket_reference": "PG-DEMO-005",
+      "requirement_keys": [],
+      "module": "unsupported-feature",
+      "reproduction_test": null,
+      "protected_regression_tests": []
+    },
+    {
+      "scenario_id": "MINIERP-CLARIFICATION-001",
+      "tenant_code": "SUPERMARKET_C",
+      "ticket_reference": "PG-DEMO-006",
+      "requirement_keys": [],
+      "module": "orders",
+      "reproduction_test": null,
+      "protected_regression_tests": []
+    }
+  ]
+}

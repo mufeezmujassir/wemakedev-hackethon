@@ -1,0 +1,1 @@
+"""MiniERP business services."""

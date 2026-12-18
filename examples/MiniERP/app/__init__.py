@@ -1,0 +1,1 @@
+"""MiniERP application package."""
