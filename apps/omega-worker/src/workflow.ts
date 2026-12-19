@@ -128,6 +128,7 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
       verification.recommended_action === "READY_FOR_REPAIR" && realFailure;
     let outcome = investigation.reproduction_status === "NOT_REPRODUCED" ? "NOT_REPRODUCED" : "ESCALATED";
     let gate: { decision: string; id: string; blocking_reasons: string[] } | undefined;
+    let repair: { id: string; status: string } | undefined;
     if (ready) {
       const rootCause = investigation.suspected_root_cause;
       const scope = {
@@ -140,9 +141,14 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
         policy: "BUG_FIX_ONLY",
       };
       gate = await backend.authorizeRepair(claim, run, { repair_scope: scope });
-      outcome = gate.decision === "PASSED" ? "REPAIR_AUTHORIZED" : "REPAIR_BLOCKED";
+      if (gate.decision === "PASSED") {
+        repair = await backend.createRepair(claim, run, gate.id, scope);
+        outcome = "REPAIR_AUTHORIZED";
+      } else {
+        outcome = "REPAIR_BLOCKED";
+      }
     }
-    return finalizeTask(outcome, { triage, investigation, verification, gate, evidence_ids: [...observed] });
+    return finalizeTask(outcome, { triage, investigation, verification, gate, repair, evidence_ids: [...observed] });
   });
   await backend.patchRun(claim, run, { status: "RUNNING", current_stage: "CONTEXT_LOADING" });
   await flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });

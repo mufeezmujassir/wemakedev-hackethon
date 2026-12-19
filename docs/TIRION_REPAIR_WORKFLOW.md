@@ -11,4 +11,4 @@
 9. GitHub creation is disabled by default and requires verified remote identity, credentials, source identity and complete gate eligibility. Merge and deployment remain disabled.
 10. Recovery revalidates ownership, source identity and workspace state; partial subprocess effects are never assumed successful.
 
-Current machine evidence: Tirion is installed, but its local provider profile is not configured; GitHub CLI is unavailable. Therefore no live repair or PR is claimed.
+Current machine evidence: Tirion is installed but currently reports Groq as not configured, and the earlier genuine request exceeded the provider ITPM limit. GitHub CLI is installed but its stored token returns HTTP 401. Therefore no live repair or PR is claimed.

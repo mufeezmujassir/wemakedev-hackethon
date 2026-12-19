@@ -35,7 +35,7 @@ The checked-in backend now contains the eight ORM entities (`Tenant`, `User`, `T
 - Requirement snapshot persistence and audit records: migration `20260401_05` implemented.
 - Gate APIs and deterministic fixture coverage: implemented; Tirion dispatch and Phase 05 remain pending.
 - Live Phase 03C/03D Investigation and Verification remain blocked by the documented Groq capacity limitation.
-- Phase 05 repair persistence and supervised Tirion boundary are implemented; live smoke reached Groq but was rejected at 12,779 requested ITPM tokens against a 7,000 limit, GitHub auth returns 401, and the complete dispatcher remains pending.
+- Phase 05 repair persistence and supervised Tirion boundary are implemented; the authorized application database is at migration head 20260401_06, the workflow persists authorized repair runs, live Tirion/GitHub remain blocked, and workspace-to-PR dispatcher stages remain pending.
 
 ## Release invariants
 

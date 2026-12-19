@@ -92,6 +92,9 @@ export class BackendClient {
   authorizeRepair(claim: Claim, run: Run, repairScope: object) {
     return this.request(`/internal/investigations/${run.id}/authorize-repair`, "POST", { repair_scope: repairScope }, undefined, claim) as Promise<{ decision: string; id: string; blocking_reasons: string[] }>;
   }
+  createRepair(claim: Claim, run: Run, gateId: string, repairScope: object) {
+    return this.request(`/internal/investigations/${run.id}/repairs`, "POST", { pre_repair_gate_id: gateId, repair_scope: repairScope }, undefined, claim) as Promise<{ id: string; status: string }>;
+  }
   async listEvidence(claim: Claim, run: Run): Promise<Evidence[]> {
     const result = await this.request(`/internal/runs/${run.id}/evidence`, "GET", undefined, undefined, claim);
     return z.array(z.object({ id, evidence_key: z.string(), evidence_type: z.string(),

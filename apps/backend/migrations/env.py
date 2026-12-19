@@ -61,9 +61,21 @@ def run_migrations_online() -> None:
     connectable = create_engine_for_url(get_settings().database_url)
     try:
         with connectable.connect() as connection:
-            context.configure(connection=connection, target_metadata=target_metadata)
-            with context.begin_transaction():
-                context.run_migrations()
+            # SQLite refuses batch table replacement while foreign-key enforcement is
+            # active. Alembic's batch operation recreates the constraints itself; turn
+            # enforcement off only for this migration transaction and always restore it.
+            previous_fk = connection.exec_driver_sql("PRAGMA foreign_keys").scalar()
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            try:
+                context.configure(connection=connection, target_metadata=target_metadata)
+                with context.begin_transaction():
+                    context.run_migrations()
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+            finally:
+                connection.exec_driver_sql(f"PRAGMA foreign_keys={1 if previous_fk else 0}")
     finally:
         connectable.dispose()
 
