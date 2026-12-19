@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.exceptions import DomainError
-from app.models import AgentJob, AgentRun, PromiseGateEvaluation, RepairRun
+from app.models import AgentJob, AgentRun, PromiseGateEvaluation, RepairAttempt, RepairRun
 
 def create_repair(db: Session, run_id: UUID, gate_id: UUID, scope: dict) -> RepairRun:
     run = db.get(AgentRun, run_id)
@@ -22,3 +22,58 @@ def create_repair(db: Session, run_id: UUID, gate_id: UUID, scope: dict) -> Repa
     db.commit()
     db.refresh(repair)
     return repair
+
+
+def finalize_repair(db: Session, repair_id: UUID, candidate: dict, gate) -> RepairRun:
+    repair = db.get(RepairRun, repair_id)
+    if repair is None:
+        raise DomainError("NOT_FOUND", "Repair run not found", 404)
+    repair.candidate_revision = candidate.get("candidate_revision")
+    repair.candidate_source_tree_hash = candidate.get("candidate_source_tree_hash")
+    repair.post_repair_gate_id = gate.id
+    repair.status = "READY_FOR_PR" if gate.decision == "PASSED" else "REJECTED"
+    repair.final_outcome = "CANDIDATE_PASSED" if gate.decision == "PASSED" else "CANDIDATE_REJECTED"
+    repair.finished_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(repair)
+    return repair
+
+
+def record_pull_request(db: Session, repair_id: UUID, data) -> RepairRun:
+    repair = db.get(RepairRun, repair_id)
+    if repair is None:
+        raise DomainError("NOT_FOUND", "Repair run not found", 404)
+    if repair.candidate_revision != data.candidate_revision:
+        raise DomainError("CONFLICT", "Pull request candidate does not match repair candidate", 409)
+    if repair.workspace_reference and repair.workspace_reference.startswith("pr:"):
+        return repair
+    repair.candidate_branch = data.branch
+    repair.workspace_reference = f"pr:{data.number}:{data.url}"
+    repair.final_outcome = "PR_CREATED"
+    repair.status = "READY_FOR_PR"
+    db.commit()
+    db.refresh(repair)
+    return repair
+
+
+def record_attempt(db: Session, repair_id: UUID, data) -> RepairAttempt:
+    repair = db.get(RepairRun, repair_id)
+    if repair is None:
+        raise DomainError("NOT_FOUND", "Repair run not found", 404)
+    from app.services.agent_runs import leased
+    leased(db, repair.job_id, data, lock=True)
+    existing = db.scalar(select(RepairAttempt).where(RepairAttempt.repair_run_id == repair.id, RepairAttempt.attempt_number == data.attempt_number))
+    fields = data.model_dump(exclude={"worker_id", "lease_token"})
+    if existing:
+        if existing.prompt_hash == data.prompt_hash:
+            return existing
+        raise DomainError("CONFLICT", "Repair attempt identity already used", 409)
+    attempt = RepairAttempt(repair_run_id=repair.id, **fields)
+    repair.repair_attempt = max(repair.repair_attempt, data.attempt_number)
+    repair.status = "REPAIRING" if data.status in ("STARTED", "RUNNING") else data.status
+    repair.candidate_revision = data.candidate_revision or repair.candidate_revision
+    repair.candidate_source_tree_hash = data.candidate_source_tree_hash or repair.candidate_source_tree_hash
+    db.add(attempt)
+    db.commit()
+    db.refresh(attempt)
+    return attempt

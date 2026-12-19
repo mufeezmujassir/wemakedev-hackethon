@@ -8,6 +8,9 @@ import { createInvestigationAgents } from "./agents.js";
 import { routeTriage, validateEvidence } from "./schemas.js";
 import { sourceTreeHash } from "./tree-hash.js";
 import { resolveProjectRuntime } from "./runtime.js";
+import { runApprovedTest } from "./safety.js";
+import { dispatchRepair } from "./repair/dispatcher.js";
+import { runSonarQualityGate } from "./repair/sonar.js";
 
 export async function revision(config: WorkerConfig): Promise<string | undefined> {
   try {
@@ -40,7 +43,17 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
   const treeHash = await sourceTreeHash(runtimeConfig);
   const run = await backend.createRun(claim, sourceRevision, treeHash, runtimeConfig.model.split(":")[0], runtimeConfig.model);
   if (run.status === "COMPLETED") {
-    await backend.complete(claim, { agent_run_id: run.id, outcome: "ALREADY_FINALIZED" });
+    const resumable = await backend.resumableRepairs(claim);
+    for (const repair of resumable) {
+      await dispatchRepair({
+        config: runtimeConfig, backend, claim, run, repair,
+        scope: { ...(repair.repair_scope as Record<string, unknown>), pre_repair_gate_id: repair.pre_repair_gate_id, target_test_selector: runtimeConfig.allowedTests[0], protected_test_selectors: runtimeConfig.allowedTests.slice(1) },
+        testExecutor: (workspace, selector, testSignal) => runApprovedTest({ ...runtimeConfig, targetRepoPath: workspace.path, workingDirectory: workspace.path }, selector, testSignal),
+        sonar: (workspace, candidateHash, sonarSignal) => runSonarQualityGate(runtimeConfig.sonarqubeScanner, workspace, candidateHash, sonarSignal),
+        signal,
+      });
+    }
+    await backend.complete(claim, { agent_run_id: run.id, outcome: resumable.length ? "REPAIRS_RESUMED" : "ALREADY_FINALIZED" });
     return run;
   }
   let activeStepId: string | undefined;
@@ -143,7 +156,14 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
       gate = await backend.authorizeRepair(claim, run, { repair_scope: scope });
       if (gate.decision === "PASSED") {
         repair = await backend.createRepair(claim, run, gate.id, scope);
-        outcome = "REPAIR_AUTHORIZED";
+        const repairResult = await dispatchRepair({
+          config: runtimeConfig, backend, claim, run, repair, scope: { ...scope, pre_repair_gate_id: gate.id,
+            target_test_selector: runtimeConfig.allowedTests[0], protected_test_selectors: runtimeConfig.allowedTests.slice(1) },
+          testExecutor: (workspace, selector, testSignal) => runApprovedTest({ ...runtimeConfig, targetRepoPath: workspace.path, workingDirectory: workspace.path }, selector, testSignal),
+          sonar: (workspace, treeHash, sonarSignal) => runSonarQualityGate(runtimeConfig.sonarqubeScanner, workspace, treeHash, sonarSignal),
+          signal,
+        });
+        outcome = repairResult.status === "COMPLETED" || repairResult.status === "READY_FOR_PR" ? "REPAIR_COMPLETED" : "REPAIR_BLOCKED";
       } else {
         outcome = "REPAIR_BLOCKED";
       }

@@ -9,6 +9,6 @@
 7. Candidate tests must be executed by the registered execution profile and recorded as trusted evidence before POST_REPAIR evaluation.
 8. The Promise Gate rejects unresolved target tests, protected regressions, stale requirement snapshots, protected artifacts, and missing candidate-associated SonarQube passes.
 9. GitHub creation is disabled by default and requires verified remote identity, credentials, source identity and complete gate eligibility. Merge and deployment remain disabled.
-10. Recovery revalidates ownership, source identity and workspace state; partial subprocess effects are never assumed successful.
+10. The connected dispatcher records a lease-fenced append-only repair attempt, preserves prompt/output hashes and candidate identity, and routes candidate data to the POST_REPAIR gate. Recovery revalidates ownership, source identity and workspace state; partial subprocess effects are never assumed successful.
 
 Current machine evidence: Tirion is installed but currently reports Groq as not configured, and the earlier genuine request exceeded the provider ITPM limit. GitHub CLI is installed but its stored token returns HTTP 401. Therefore no live repair or PR is claimed.

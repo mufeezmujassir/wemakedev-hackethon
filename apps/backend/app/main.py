@@ -50,7 +50,7 @@ app.include_router(health.router, prefix="/api/v1", tags=["health"])
 app.add_api_route("/api/health", health.health, methods=["GET"], tags=["health"])
 for router in (auth.router, tenants.router, users.router, tickets.router, requirements.router, test_cases.router, internal.router, commercial.router):
     app.include_router(router, prefix="/api/v1")
-for router in (agent_runs.internal, agent_runs.review, agent_runs.ticket_review, promise_gates.internal, promise_gates.review, repairs.internal, repairs.review):
+for router in (agent_runs.internal, agent_runs.review, agent_runs.ticket_review, promise_gates.internal, promise_gates.review, repairs.internal, repairs.internal_repair, repairs.review):
     app.include_router(router, prefix="/api/v1")
 
 

@@ -8,7 +8,7 @@ const envelope = z.object({ success: z.literal(true), data: z.unknown() });
 
 export type Job = z.infer<typeof jobSchema>;
 export type Claim = z.infer<typeof claimSchema>;
-export type Run = { id: string; job_id: string; run_number: number; status: string; current_stage: string; source_revision?: string | null; source_tree_hash?: string | null; recovery_count?: number; input_snapshot?: unknown };
+export type Run = { id: string; job_id: string; run_number: number; status: string; current_stage: string; project_id?: string | null; source_revision?: string | null; source_tree_hash?: string | null; recovery_count?: number; input_snapshot?: unknown };
 export type Evidence = { id: string; evidence_key: string; evidence_type: string; exit_code?: number | null; source_revision?: string | null; actual_result?: Record<string, unknown> | null };
 
 export class BackendClient {
@@ -94,6 +94,18 @@ export class BackendClient {
   }
   createRepair(claim: Claim, run: Run, gateId: string, repairScope: object) {
     return this.request(`/internal/investigations/${run.id}/repairs`, "POST", { pre_repair_gate_id: gateId, repair_scope: repairScope }, undefined, claim) as Promise<{ id: string; status: string }>;
+  }
+  resumableRepairs(claim: Claim): Promise<Array<{ id: string; status: string; baseline_revision: string; pre_repair_gate_id: string; repair_scope: unknown }>> {
+    return this.request("/internal/repairs/resumable", "GET", undefined, undefined, claim) as Promise<Array<{ id: string; status: string; baseline_revision: string; pre_repair_gate_id: string; repair_scope: unknown }>>;
+  }
+  recordPullRequest(claim: Claim, repairId: string, result: { branch: string; candidate_revision: string; number: number; url: string }) {
+    return this.request(`/internal/repairs/${repairId}/pull-request`, "POST", result, undefined, claim);
+  }
+  recordRepairAttempt(claim: Claim, repairId: string, attempt: object) {
+    return this.request(`/internal/repairs/${repairId}/attempts`, "POST", { worker_id: this.config.workerId, lease_token: claim.lease_token, ...attempt }, undefined, claim);
+  }
+  evaluateCandidate(claim: Claim, run: Run, repairId: string, candidate: object) {
+    return this.request(`/internal/repairs/${repairId}/candidate`, "POST", candidate, undefined, claim) as Promise<{ id: string; decision: string }>;
   }
   async listEvidence(claim: Claim, run: Run): Promise<Evidence[]> {
     const result = await this.request(`/internal/runs/${run.id}/evidence`, "GET", undefined, undefined, claim);

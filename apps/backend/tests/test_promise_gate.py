@@ -79,3 +79,20 @@ def test_missing_sonar_result_blocks_pull_request_eligibility(db):
     assert candidate.decision == "REJECTED"
     assert "SONARQUBE_NOT_PASSED" in candidate.blocking_reasons
     assert candidate.result["pull_request_eligible"] is False
+
+
+def test_failed_target_and_protected_regressions_are_rejected(db):
+    run, requirement = gate_fixture(db)
+    pre = authorize_repair(db, run.id, scope(requirement))
+    candidate = evaluate_candidate(db, pre.id, {"candidate_reference": "synthetic-candidate", "candidate_revision": "candidate-2", "candidate_source_tree_hash": "e" * 64, "modified_paths": ["app/services/orders.py"], "protected_path_hashes": {}, "target_test": {"exit_code": 1, "timed_out": False, "infrastructure_failure": False}, "protected_tests": {"protected": {"exit_code": 1}}, "sonarqube_status": "PASSED", "sonarqube_source_identity": "e" * 64})
+    assert candidate.decision == "REJECTED"
+    assert "TARGET_DEFECT_NOT_RESOLVED" in candidate.blocking_reasons
+    assert "PROTECTED_REGRESSION" in candidate.blocking_reasons
+
+
+def test_protected_artifact_tampering_is_rejected(db):
+    run, requirement = gate_fixture(db)
+    pre = authorize_repair(db, run.id, scope(requirement))
+    candidate = evaluate_candidate(db, pre.id, {"candidate_reference": "synthetic-candidate", "candidate_revision": "candidate-3", "candidate_source_tree_hash": "f" * 64, "modified_paths": ["tests/test_orders.py"], "protected_path_hashes": {}, "target_test": {"exit_code": 0, "timed_out": False, "infrastructure_failure": False}, "protected_tests": {"protected": {"exit_code": 0}}, "sonarqube_status": "PASSED", "sonarqube_source_identity": "f" * 64})
+    assert candidate.decision == "REJECTED"
+    assert "PROTECTED_ARTIFACT_MODIFIED" in candidate.blocking_reasons

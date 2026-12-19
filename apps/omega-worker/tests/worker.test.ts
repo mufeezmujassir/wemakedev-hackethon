@@ -150,6 +150,18 @@ test("backend client attaches worker credential and validates claim payload", as
   expect(response).toHaveBeenCalledOnce();
 });
 
+test("resumable repairs use the current lease and preserve repair identity", async () => {
+  const config = loadConfig(baseEnv);
+  const claim = { id: uuid(), ticket_id: uuid(), lease_token: uuid(), worker_id: config.workerId, lease_expires_at: new Date().toISOString(), status: "CLAIMED", attempt_count: 1, max_attempts: 3 };
+  const transport = vi.fn(async (url: unknown, options: RequestInit) => {
+    expect(String(url)).toContain("/internal/repairs/resumable");
+    expect((options.headers as Record<string, string>)["X-Lease-Token"]).toBe(claim.lease_token);
+    return new Response(JSON.stringify({ success: true, data: [{ id: uuid(), status: "REPAIRING", baseline_revision: "a".repeat(40), pre_repair_gate_id: uuid(), repair_scope: { source_paths: ["app/orders.py"] } }] }), { status: 200 });
+  });
+  const repairs = await new BackendClient(config, transport as typeof fetch).resumableRepairs(claim);
+  expect(repairs[0].repair_scope).toMatchObject({ source_paths: ["app/orders.py"] });
+});
+
 test("job context read is fenced by worker and lease headers", async () => {
   const config = loadConfig(baseEnv);
   const claim = { id: uuid(), ticket_id: uuid(), lease_token: uuid(), worker_id: config.workerId,

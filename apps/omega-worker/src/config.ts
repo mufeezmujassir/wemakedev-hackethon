@@ -39,6 +39,7 @@ const schema = z.object({
   REPAIR_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(2).default(2),
   REPAIR_MAX_OUTPUT_BYTES: z.coerce.number().int().min(1024).max(1048576).default(65536),
   ALLOW_AUTONOMOUS_PR_CREATION: z.enum(["true", "false"]).default("false"),
+  SONARQUBE_SCANNER: z.string().optional(),
 });
 
 export type WorkerConfig = ReturnType<typeof loadConfig>;
@@ -89,5 +90,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     repairMaxAttempts: values.REPAIR_MAX_ATTEMPTS,
     maxRepairOutputBytes: values.REPAIR_MAX_OUTPUT_BYTES,
     allowAutonomousPrCreation: values.ALLOW_AUTONOMOUS_PR_CREATION === "true",
+    sonarqubeScanner: values.SONARQUBE_SCANNER ? resolve(projectRoot, values.SONARQUBE_SCANNER) : undefined,
   };
 }
