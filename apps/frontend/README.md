@@ -1,3 +1,15 @@
+# PromiseGate AI commercial frontend
+
+The frontend provides the authenticated Phase 06A operations dashboard. It reads persisted backend records and includes secured forms for organization creation, project onboarding, local/remote repository registration, support ticket submission, requirement proposals, and logout. Backend authorization remains authoritative; the frontend never fabricates workflow, repair, gate, evidence, SonarQube, or PR records.
+
+Run from this directory:
+
+```powershell
+npm.cmd test
+npm.cmd run lint
+npm.cmd run build
+```
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.

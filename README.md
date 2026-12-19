@@ -4,7 +4,7 @@
 
 ## Current implementation status
 
-The backend foundation is implemented: eight SQLAlchemy entities, an initial Alembic migration, FastAPI routes for authentication, tenants/users, tickets, requirements/test cases, and internal jobs, a synthetic seed entry point, and backend API/seed tests. The repository now also includes an isolated MiniERP Phase 02 laboratory under `examples/minierp` (case-insensitive as `examples/MiniERP` on Windows), with seven SQLite entities, deterministic seed data, protected regressions, and three disclosed baseline defect reproductions. The Omega worker has an authenticated leased-job loop, durable task journaling, evidence recording, and read-only investigation tools. Tirion repair dispatch, candidate changes, independent candidate verification, candidate-specific quality evidence, PR generation, and overnight reporting remain pending. See [Implementation plan](docs/IMPLEMENTATION_PLAN.md) for boundaries and next steps.
+The backend foundation and Phase 06A commercial frontend are implemented: eight SQLAlchemy entities, an initial Alembic migration, FastAPI routes for authentication, tenants/users, tickets, requirements/test cases, organization/project onboarding, and internal jobs, a synthetic seed entry point, backend API/seed tests, and a React dashboard with authenticated organization/project/ticket/requirement forms. The repository now also includes an isolated MiniERP Phase 02 laboratory under `examples/minierp` (case-insensitive as `examples/MiniERP` on Windows), with seven SQLite entities, deterministic seed data, protected regressions, and three disclosed baseline defect reproductions. The Omega worker has an authenticated leased-job loop, durable task journaling, evidence recording, and read-only investigation tools. Tirion repair dispatch, candidate changes, independent candidate verification, candidate-specific quality evidence, PR generation, and overnight reporting remain pending. See [Implementation plan](docs/IMPLEMENTATION_PLAN.md) for boundaries and next steps.
 
 ## Repository layout
 
@@ -52,6 +52,7 @@ GitHub Actions installs backend dependencies with Python 3.12, migrates temporar
 	- [Phase 04 Customer Promise Gate](docs/PHASE_04.md)
 	- [Customer Promise Gate contract](docs/CUSTOMER_PROMISE_GATE.md)
 	- [Phase 05 Tirion repair pipeline](docs/PHASE_05.md)
+		- [Phase 06 commercial dashboard](docs/PHASE_06.md)
 	- [Tirion repair workflow contract](docs/TIRION_REPAIR_WORKFLOW.md)
 - [Database schema](docs/DATABASE_SCHEMA.md)
 - [API reference](docs/API_REFERENCE.md)
