@@ -59,6 +59,13 @@ def list_organizations(p: tuple = Depends(page_params), user: User = Depends(cur
     return listing(db, stmt, Organization, *p)
 
 
+@router.get("/{organization_id}/members")
+def list_members(organization_id: UUID, p: tuple = Depends(page_params), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    organization_member(db, organization_id, user)
+    stmt = select(OrganizationMembership).where(OrganizationMembership.organization_id == organization_id).order_by(OrganizationMembership.created_at.desc())
+    return listing(db, stmt, OrganizationMembership, *p)
+
+
 @router.post("/{organization_id}/members", status_code=201)
 def add_member(organization_id: UUID, data: MembershipCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
     organization_member(db, organization_id, user, {"ORGANIZATION_ADMIN"})
@@ -90,6 +97,24 @@ def list_projects(organization_id: UUID, p: tuple = Depends(page_params), user: 
         organization_member(db, organization_id, user)
         stmt = select(Project).where(Project.organization_id == organization_id)
     return listing(db, stmt.order_by(Project.name), Project, *p)
+
+
+@router.get("/projects/{project_id}/repositories")
+def list_repositories(project_id: UUID, p: tuple = Depends(page_params), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project_access(db, project_id, user)
+    return listing(db, select(ProjectRepository).where(ProjectRepository.project_id == project_id).order_by(ProjectRepository.repository_name), ProjectRepository, *p)
+
+
+@router.get("/projects/{project_id}/members")
+def list_project_members(project_id: UUID, p: tuple = Depends(page_params), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project_access(db, project_id, user)
+    return listing(db, select(ProjectMembership).where(ProjectMembership.project_id == project_id).order_by(ProjectMembership.created_at.desc()), ProjectMembership, *p)
+
+
+@router.get("/projects/{project_id}/customers")
+def list_project_customers(project_id: UUID, p: tuple = Depends(page_params), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project_access(db, project_id, user)
+    return listing(db, select(ProjectCustomer).where(ProjectCustomer.project_id == project_id).order_by(ProjectCustomer.created_at.desc()), ProjectCustomer, *p)
 
 
 @router.post("/projects/{project_id}/customers", status_code=201)

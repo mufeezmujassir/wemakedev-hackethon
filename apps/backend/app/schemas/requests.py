@@ -34,6 +34,12 @@ class UserCreate(BaseModel):
     tenant_id: UUID | None = None
 
 
+class UserPatch(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=150)
+    email: EmailStr | None = None
+    password: str | None = Field(default=None, min_length=12)
+
+
 class UserStatus(BaseModel):
     status: Literal["ACTIVE", "INACTIVE", "SUSPENDED"]
 

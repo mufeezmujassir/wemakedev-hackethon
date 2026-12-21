@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+import jwt
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -8,7 +9,7 @@ from app.api.common import ok
 from app.api.dependencies import current_user
 from app.core.database import get_db
 from app.core.exceptions import DomainError
-from app.core.security import create_access_token, verify_password
+from app.core.security import create_access_token, create_refresh_token, decode_refresh_token, verify_password
 from app.models import Tenant, User
 from app.schemas.requests import Login
 from app.services.workflows import audit
@@ -28,7 +29,19 @@ def login(data: Login, db: Session = Depends(get_db)):
     user.last_login_at = datetime.now(UTC)
     audit(db, "USER_LOGIN", user, actor=user, tenant_id=user.tenant_id)
     db.commit()
-    return {"success": True, "message": "Operation completed successfully", "data": {"access_token": create_access_token(user.id), "token_type": "bearer"}}
+    return {"success": True, "message": "Operation completed successfully", "data": {"access_token": create_access_token(user.id), "refresh_token": create_refresh_token(user.id), "token_type": "bearer"}}
+
+
+@router.post("/refresh")
+def refresh(data: dict, db: Session = Depends(get_db)):
+    try:
+        user_id = decode_refresh_token(str(data.get("refresh_token", "")))
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        raise DomainError("UNAUTHORIZED", "Invalid or expired refresh token", 401) from None
+    user = db.get(User, user_id)
+    if user is None or user.status != "ACTIVE":
+        raise DomainError("UNAUTHORIZED", "Account unavailable", 401)
+    return {"success": True, "message": "Operation completed successfully", "data": {"access_token": create_access_token(user.id), "refresh_token": create_refresh_token(user.id), "token_type": "bearer"}}
 
 
 @router.get("/me")

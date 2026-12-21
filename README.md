@@ -4,7 +4,7 @@
 
 ## Current implementation status
 
-The backend foundation and Phase 06A commercial frontend are implemented: eight SQLAlchemy entities, an initial Alembic migration, FastAPI routes for authentication, tenants/users, tickets, requirements/test cases, organization/project onboarding, and internal jobs, a synthetic seed entry point, backend API/seed tests, and a React dashboard with authenticated organization/project/ticket/requirement forms. The repository now also includes an isolated MiniERP Phase 02 laboratory under `examples/minierp` (case-insensitive as `examples/MiniERP` on Windows), with seven SQLite entities, deterministic seed data, protected regressions, and three disclosed baseline defect reproductions. The Omega worker has an authenticated leased-job loop, durable task journaling, evidence recording, and read-only investigation tools. Tirion repair dispatch, candidate changes, independent candidate verification, candidate-specific quality evidence, PR generation, and overnight reporting remain pending. See [Implementation plan](docs/IMPLEMENTATION_PLAN.md) for boundaries and next steps.
+The backend, Phase 06 commercial frontend, and Omega worker validation surface are implemented. Local validation covers the backend API, authenticated dashboard, leased worker loop, deterministic repair fixtures, MiniERP, and Node Billing benchmark. Genuine provider-backed repair, live SonarQube/GitHub evidence, overnight scheduling, and production deployment remain unverified or pending. Phase 07 is not present in this tree; see the evidence-based [Phase 08 report](docs/PHASE_08.md) and [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
 ## Repository layout
 
@@ -59,5 +59,9 @@ GitHub Actions installs backend dependencies with Python 3.12, migrates temporar
 - [Security](docs/SECURITY.md)
 - [MiniERP Phase 02B](docs/PHASE_02B.md)
 	- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+	- [Phase 08 validation report](docs/PHASE_08.md)
+	- [Security assessment](docs/SECURITY_ASSESSMENT.md)
+	- [Deployment guide](docs/DEPLOYMENT_GUIDE.md)
+	- [Acceptance tests](docs/ACCEPTANCE_TESTS.md)
 
 Repairs must remain reviewable: the system must not automatically merge or deploy changes.

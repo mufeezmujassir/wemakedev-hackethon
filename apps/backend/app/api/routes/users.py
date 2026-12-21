@@ -10,7 +10,7 @@ from app.core.database import get_db
 from app.core.exceptions import DomainError
 from app.core.security import hash_password
 from app.models import Tenant, User
-from app.schemas.requests import UserCreate, UserRole, UserStatus
+from app.schemas.requests import UserCreate, UserPatch, UserRole, UserStatus
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(admin)])
 
@@ -42,6 +42,21 @@ def one(id: UUID, db: Session = Depends(get_db)):
     user = db.get(User, id)
     if not user:
         raise DomainError("NOT_FOUND", "User not found", 404)
+    return ok(user)
+
+
+@router.patch("/{id}")
+def patch(id: UUID, data: UserPatch, db: Session = Depends(get_db)):
+    user = db.get(User, id)
+    if not user:
+        raise DomainError("NOT_FOUND", "User not found", 404)
+    for key, value in data.model_dump(exclude_unset=True).items():
+        if key == "password":
+            user.password_hash = hash_password(value)
+        else:
+            setattr(user, key, str(value).lower() if key == "email" else value)
+    db.commit()
+    db.refresh(user)
     return ok(user)
 
 

@@ -37,6 +37,7 @@ The checked-in backend now contains the eight ORM entities (`Tenant`, `User`, `T
 - Live Phase 03C/03D Investigation and Verification remain blocked by the documented Groq capacity limitation.
 - Phase 05 repair persistence and supervised Tirion boundary are implemented; the authorized application database is at migration head 20260401_06, the workflow dispatches through isolated worktree/diff/test/gate/finalization stages, and live Tirion/SonarQube/GitHub results remain blocked or disabled. Provider-independent deterministic dispatcher coverage is distinct from genuine model execution; the coordinated Phase 05 lifecycle fixtures remain the release proof for provider-independent behavior.
 - Phase 06 initial commercial dashboard is implemented under `apps/frontend`; it reads persisted organizations, projects, agent runs, gates and repairs, renders explicit empty/error/pending states, and does not fabricate live execution. Phase 05 genuine-provider validation remains open.
+- Phase 07 is not present in the repository. No overnight scheduler implementation was found. The Phase 08 audit recorded local test/build/framework evidence and retained intentional benchmark failures; see `docs/PHASE_08.md`, `docs/SECURITY_ASSESSMENT.md`, `docs/DEPLOYMENT_GUIDE.md`, and `docs/ACCEPTANCE_TESTS.md`.
 
 ## Release invariants
 

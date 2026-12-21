@@ -28,6 +28,28 @@ def _fk(name, target, nullable=False):
 
 
 def upgrade():
+    # Some development databases were provisioned from the Phase 04 schema
+    # before Alembic's revision marker advanced. Treat that state as already
+    # applied instead of attempting to recreate its tables.
+    conn = op.get_bind()
+    inspector = sa.inspect(conn)
+    required_tables = {
+        "organizations", "organization_memberships", "projects",
+        "project_memberships", "project_customers", "project_repositories",
+        "project_execution_profiles",
+    }
+    ownership_columns = {
+        "tickets": {"organization_id", "project_id"},
+        "requirements": {"organization_id", "project_id"},
+        "agent_jobs": {"organization_id", "project_id", "repository_id", "execution_profile_id"},
+        "agent_runs": {"organization_id", "project_id", "repository_id", "execution_profile_id"},
+    }
+    if required_tables.issubset(set(inspector.get_table_names())) and all(
+        columns.issubset({column["name"] for column in inspector.get_columns(table)})
+        for table, columns in ownership_columns.items()
+    ):
+        return
+
     op.create_table(
         "organizations",
         sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),

@@ -104,6 +104,9 @@ def seed_database(password: str, *, session: Session | None = None) -> dict[str,
                     "full_name": full_name, "password_hash": password_hash,
                     "role": role, "status": "ACTIVE", "email_verified": True,
                 })
+                user.password_hash = password_hash
+                user.status = "ACTIVE"
+                user.email_verified = True
                 users_by_email[email] = user
                 if slug:
                     customers_by_tenant[slug] = user

@@ -20,7 +20,8 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:5173"
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = Field(default=30, gt=0, le=1440)
+    access_token_expire_minutes: int = Field(default=15, gt=0, le=1440)
+    refresh_token_expire_days: int = Field(default=7, gt=0, le=30)
     internal_api_token: str = ""
     max_repair_attempts: int = Field(default=3, gt=0)
     agent_job_lease_seconds: int = Field(default=300, gt=0)

@@ -31,6 +31,22 @@ def create_access_token(user_id: UUID, *, expires_minutes: int | None = None) ->
     )
 
 
+def create_refresh_token(user_id: UUID) -> str:
+    settings = get_settings()
+    now = datetime.now(UTC)
+    return jwt.encode(
+        {"sub": str(user_id), "iat": now, "exp": now + timedelta(days=settings.refresh_token_expire_days), "type": "refresh"},
+        settings.jwt_secret, algorithm=settings.jwt_algorithm,
+    )
+
+
+def decode_refresh_token(token: str) -> UUID:
+    claims = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"], options={"require": ["sub", "exp", "iat"]})
+    if claims.get("type") != "refresh":
+        raise jwt.InvalidTokenError("Invalid token type")
+    return UUID(claims["sub"])
+
+
 def decode_access_token(token: str) -> UUID:
     claims = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"], options={"require": ["sub", "exp", "iat"]})
     if claims.get("type") != "access":

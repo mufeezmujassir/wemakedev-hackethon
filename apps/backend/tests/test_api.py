@@ -14,6 +14,20 @@ def ticket(client, user, **extra):
     return client.post("/api/v1/tickets", json={"title": "Issue", "description": "Details", **extra}, headers=headers(user))
 
 
+def test_cors_allows_credentialed_frontend_requests_without_wildcard(client):
+    response = client.options(
+        "/api/v1/auth/login",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
 def test_health_ready_and_docs(client):
     assert client.get("/api/health").status_code == 200
     assert client.get("/api/v1/health").status_code == 200
@@ -25,6 +39,9 @@ def test_authentication(client, db, identities):
     _, _, customer, _, _, admin = identities
     login = client.post("/api/v1/auth/login", json={"email": customer.email.upper(), "password": "test-password-123"})
     assert login.status_code == 200
+    refresh_token = login.json()["data"]["refresh_token"]
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}).status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": "invalid"}).status_code == 401
     assert "password_hash" not in client.get("/api/v1/auth/me", headers=headers(customer)).text
     assert client.post("/api/v1/auth/login", json={"email": customer.email, "password": "wrong"}).status_code == 401
     assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer invalid"}).status_code == 401
