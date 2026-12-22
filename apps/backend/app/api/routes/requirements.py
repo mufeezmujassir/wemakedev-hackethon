@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.exceptions import DomainError
 from app.models import Requirement, User
 from app.schemas.requests import Approval, RequirementCreate, Retirement
+from app.services.commercial import visible_project_scope
 from app.services.workflows import approve_requirement, audit, now, propose_requirement
 
 router = APIRouter(prefix="/requirements", tags=["requirements"])
@@ -22,7 +23,7 @@ def create(data: RequirementCreate, user: User = Depends(staff), db: Session = D
 
 @router.get("")
 def all_requirements(p: tuple = Depends(page_params), user: User = Depends(current_user), db: Session = Depends(get_db)):
-    stmt = select(Requirement)
+    stmt = select(Requirement).where(visible_project_scope(Requirement.project_id, user))
     if user.role == "CUSTOMER":
         stmt = stmt.where(Requirement.status == "ACTIVE", or_(Requirement.tenant_id == user.tenant_id, Requirement.tenant_id.is_(None)))
     return listing(db, stmt.order_by(Requirement.created_at.desc()), Requirement, *p)

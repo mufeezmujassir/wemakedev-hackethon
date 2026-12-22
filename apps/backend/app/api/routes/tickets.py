@@ -10,6 +10,7 @@ from app.api.dependencies import current_user, scoped_ticket
 from app.core.database import get_db
 from app.models import Ticket, TicketMessage, User
 from app.schemas.requests import MessageCreate, TicketCreate, TicketPatch
+from app.services.commercial import visible_project_scope
 from app.services.workflows import add_message, create_ticket, update_ticket
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
@@ -26,7 +27,7 @@ def all_tickets(p: tuple = Depends(page_params),
                 sort_by: Literal["created_at", "priority", "status"] = "created_at",
                 order: Literal["asc", "desc"] = "desc",
                 user: User = Depends(current_user), db: Session = Depends(get_db)):
-    stmt = select(Ticket)
+    stmt = select(Ticket).where(visible_project_scope(Ticket.project_id, user))
     if user.role == "CUSTOMER":
         stmt = stmt.where(Ticket.tenant_id == user.tenant_id)
     if status:

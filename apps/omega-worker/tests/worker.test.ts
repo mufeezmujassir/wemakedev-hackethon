@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SqliteOmegaDurableTaskJournalStore, entrypoint, task } from "@future-agi/omega-core";
 import { afterEach, expect, test, vi } from "vitest";
+import { reproductionSelector } from "../src/workflow.js";
 import { BackendClient } from "../src/backend.js";
 import { loadConfig, projectRoot } from "../src/config.js";
 import { assertContained, readSource, runApprovedTest, safePath } from "../src/safety.js";
@@ -11,6 +12,14 @@ import { resolveProjectRuntime } from "../src/runtime.js";
 import { boundedBackoffMs, classifyProviderError, retryAfterMs, withinTokenBudget } from "../src/provider-resilience.js";
 import { validateDiff, safeCandidatePath } from "../src/repair/diff-validator.js";
 import { routeTriage, triageSchema, validateEvidence } from "../src/schemas.js";
+
+test("only select an unambiguous registered reproduction for a submitted ticket", () => {
+  const invoice = "tests/reproduction/test_invoice.py";
+  const tests = [invoice, "tests/reproduction/test_stock.py", "tests/protected/test_invoice.py"];
+  expect(reproductionSelector(tests, "Invoices", "Incorrect total")).toBe(invoice);
+  expect(reproductionSelector(tests, "Invoices", "Stock issue")).toBeUndefined();
+  expect(reproductionSelector(tests, "", "../other.py")).toBeUndefined();
+});
 
 const temp: string[] = [];
 afterEach(async () => { for (const path of temp.splice(0)) await rm(path, { recursive: true, force: true }); });
@@ -28,7 +37,7 @@ const baseEnv = {
 };
 
 test("configuration is root-relative and rejects missing secrets/models", () => {
-  expect(projectRoot.toLowerCase()).toContain("promisegate-ai");
+  expect(join(projectRoot, "apps", "omega-worker", "tests")).toBe(import.meta.dirname);
   expect(loadConfig(baseEnv).targetRepoPath).toBe(join(projectRoot, "examples/MiniERP"));
   expect(loadConfig({ ...baseEnv, BACKEND_URL: "http://127.0.0.1:8000", MODEL_PROVIDER: "openai", MODEL_NAME: "test-model", MODEL_API_KEY: "alias-key", BACKEND_BASE_URL: undefined, OMEGA_MODEL_API_KEY: undefined, LLM_PROVIDER: undefined, LLM_MODEL: undefined }).backendBaseUrl).toBe("http://127.0.0.1:8000");
   expect(() => loadConfig({ OMEGA_MODEL: "echo:test" })).toThrow();
@@ -174,3 +183,43 @@ test("job context read is fenced by worker and lease headers", async () => {
   });
   expect((await new BackendClient(config, transport as typeof fetch).context(claim)).ticket.id).toBe(claim.ticket_id);
 });
+
+test("context, transport and schema failures remain distinct", () => {
+  expect(classifyProviderError({status: 413}).kind).toBe("CONTEXT_TOO_LARGE");
+  expect(classifyProviderError({code: "EAI_AGAIN"}).kind).toBe("TEMPORARY_OUTAGE");
+  expect(classifyProviderError(new Error("invalid JSON schema")).kind).toBe("INVALID_OUTPUT");
+  expect(loadConfig(baseEnv).allowIsolatedRepair).toBe(false);
+});
+
+test("registered GitHub checkout requires matching origin, branch and clean files", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const root = await fixture();
+  const repo = join(root, "billing");
+  await mkdir(join(repo, "tests"), { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args]);
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://github.com/example/billing.git");
+  await writeFile(join(repo, "tests", "total.test.js"), "import 'node:test';");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture");
+  const config = { ...loadConfig(baseEnv), workspaceRoot: root, projectRoot: root };
+  const context = {
+    project: { id: uuid(), execution_policy: "BUG_FIX_ONLY" },
+    repository: { id: uuid(), provider: "GITHUB", repository_url: "https://github.com/example/billing",
+      workspace_reference: "billing", default_branch: "main", status: "ACTIVE" },
+    execution_profile: { id: uuid(), profile_version: 1, runner_type: "NPM_TEST" as const,
+      executable_reference: "node", working_directory: "billing", approved_test_roots: ["tests"],
+      allowed_source_roots: ["src"], protected_paths: ["tests"], timeout_seconds: 15, output_limit_bytes: 4000, status: "ACTIVE" },
+  };
+  const runtime = await resolveProjectRuntime(config, context);
+  expect(runtime.allowedTests).toEqual(["tests/total.test.js"]);
+  expect((await runApprovedTest(runtime, runtime.allowedTests[0])).exit_code).toBe(0);
+  context.repository.repository_url = "https://github.com/example/other";
+  await expect(resolveProjectRuntime(config, context)).rejects.toThrow("GitHub checkout");
+  context.repository.repository_url = "https://github.com/example/billing";
+  context.repository.default_branch = "other";
+  await expect(resolveProjectRuntime(config, context)).rejects.toThrow("GitHub checkout");
+  context.repository.default_branch = "main";
+  await writeFile(join(repo, "unexpected"), "dirty");
+  await expect(resolveProjectRuntime(config, context)).rejects.toThrow("GitHub checkout");
+}, 15000);

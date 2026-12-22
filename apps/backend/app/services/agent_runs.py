@@ -61,6 +61,7 @@ def start(db, job_id, data):
         previous.lease_token = data.lease_token
         previous.recovery_count += 1
         if previous.status == "INTERRUPTED":
+            previous.error_code = None
             previous.status = "RUNNING"
             previous.current_stage = "CONTEXT_LOADING" if previous.current_stage == "FINISHED" else previous.current_stage
             previous.finished_at = None
@@ -112,6 +113,19 @@ def change_run(db, run_id, data):
         changes["finished_at"] = now()
     elif changes.get("current_stage") == "FINISHED":
         raise DomainError("INVALID_STATE", "FINISHED requires terminal status", 409)
+    ticket = run.job.ticket
+    if changes.get("status") == "RUNNING" and ticket.status == "RECEIVED":
+        ticket.status = "TRIAGING"
+    if changes.get("current_stage") == "INVESTIGATION" and ticket.status == "TRIAGING":
+        ticket.status = "INVESTIGATING"
+    if changes.get("status") == "COMPLETED" and ticket.status in ("TRIAGING", "INVESTIGATING"):
+        result = changes.get("result") or {}
+        classification = (result.get("triage") or {}).get("classification")
+        if classification in {"FEATURE_REQUEST", "SUSPECTED_BUG", "REQUIREMENT_CONFLICT", "INSUFFICIENT_INFORMATION",
+                              "USAGE_QUESTION", "CONFIGURATION_ISSUE", "DUPLICATE"}:
+            ticket.classification = classification
+        if result.get("outcome") in {"FEATURE_NOT_AUTHORIZED", "REQUIREMENT_CHANGE_BLOCKED", "REQUIREMENT_NOT_DEFINED", "ESCALATED"}:
+            ticket.status = "ESCALATED"
     if changes.get("status") == "RUNNING" and run.started_at is None:
         changes["started_at"] = now()
     if changes.get("status") == "COMPLETED" and (changes.get("result") or {}).get("outcome") == "AWAITING_CLARIFICATION":
@@ -154,6 +168,14 @@ def add_step(db, run_id, data):
     run = run_for_write(db, run_id, data)
     if run.status in TERMINAL:
         raise DomainError("INVALID_STATE", "Final run is immutable", 409)
+    if run.recovery_count and data.status == "RUNNING":
+        unfinished = db.scalar(select(AgentExecutionStep).where(
+            AgentExecutionStep.run_id == run.id, AgentExecutionStep.step_key == data.step_key,
+            AgentExecutionStep.agent_name == data.agent_name, AgentExecutionStep.status == "RUNNING",
+        ))
+        if unfinished:
+            db.commit()
+            return unfinished
     existing = db.scalar(select(AgentExecutionStep).where(AgentExecutionStep.run_id == run.id,
         AgentExecutionStep.step_key == data.step_key, AgentExecutionStep.attempt_number == data.attempt_number))
     fields = data.model_dump(exclude={"worker_id", "lease_token"})

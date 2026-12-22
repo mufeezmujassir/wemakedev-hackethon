@@ -1,5 +1,6 @@
 """Validated organization and project administration contracts."""
 import json
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -37,6 +38,14 @@ class RepositoryCreate(BaseModel):
     default_branch: str = Field(default="main", min_length=1, max_length=150)
     technology_stack: list[str] = Field(default_factory=list, max_length=30)
     credential_reference: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def github_identity(self):
+        if self.provider == "GITHUB" and not re.fullmatch(
+            r"https://github[.]com/[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9._-]*", self.repository_url or ""
+        ):
+            raise ValueError("Use a credential-free https://github.com/owner/repository URL")
+        return self
 
     @field_validator("workspace_reference")
     @classmethod

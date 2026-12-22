@@ -19,12 +19,13 @@ process.once("SIGTERM", () => shutdown.abort());
 async function sleep(ms: number) {
   if (shutdown.signal.aborted) return;
   await new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, ms);
-    shutdown.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+    const finish = () => { clearTimeout(timer); shutdown.signal.removeEventListener("abort", finish); resolve(); };
+    const timer = setTimeout(finish, ms);
+    shutdown.signal.addEventListener("abort", finish, { once: true });
   });
 }
 
-const providerDeferrals = new Map<string, number>();
+
 let providerCooldownUntil = 0;
 
 async function processJob(claim: Claim) {
@@ -54,14 +55,15 @@ async function processJob(claim: Claim) {
     log("JOB_COMPLETED", { job_id: claim.id, ticket_id: claim.ticket_id, run_id: run.id, status: "COMPLETED" });
   } catch (error) {
     const failure = error instanceof ProviderResilienceError ? error.failure : undefined;
-    const transient = failure && ["RATE_LIMITED", "NETWORK_TIMEOUT", "TEMPORARY_OUTAGE"].includes(failure.kind);
+    const transient = failure && (["RATE_LIMITED", "NETWORK_TIMEOUT", "TEMPORARY_OUTAGE"].includes(failure.kind) ||
+      (failure.kind === "INVALID_OUTPUT" && claim.attempt_count === 1));
     if (transient && !lostLease) {
-      const count = providerDeferrals.get(claim.id) ?? 0;
-      if (count < config.providerMaxDeferrals) {
-        const delay = failure.retryAfterMs ?? boundedBackoffMs(count, config.providerCooldownMs, config.providerCooldownMs * 8);
-        providerDeferrals.set(claim.id, count + 1);
+      const count = Math.max(0, claim.attempt_count - 1);
+      if (count < config.providerMaxDeferrals && claim.attempt_count < claim.max_attempts) {
+        const delay = Math.max(failure.retryAfterMs ?? 0, boundedBackoffMs(count, config.providerCooldownMs, config.providerCooldownMs * 8));
+
         providerCooldownUntil = Math.max(providerCooldownUntil, Date.now() + delay);
-        log("PROVIDER_RATE_LIMITED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "DEFERRED", error_code: failure.kind });
+        log(failure.kind === "RATE_LIMITED" ? "PROVIDER_RATE_LIMITED" : "PROVIDER_DEFERRED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "DEFERRED", error_code: failure.kind });
         log("PROVIDER_COOLDOWN_STARTED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "WAITING" });
         try { await backend.defer(claim, `PROVIDER_${failure.kind}`, new Date(Date.now() + delay).toISOString()); log("JOB_DEFERRED", { job_id: claim.id, ticket_id: claim.ticket_id, status: "RETRY_PENDING" }); }
         catch { log("job_deferral_rejected", { job_id: claim.id, ticket_id: claim.ticket_id }); }
@@ -91,7 +93,8 @@ try {
       const jobs = await backend.pending(shutdown.signal);
       if (jobs.length === 0) log("WORKER_IDLE", { status: "IDLE" });
       for (const job of jobs) {
-        if (shutdown.signal.aborted) break;
+        if (shutdown.signal.aborted || Date.now() < providerCooldownUntil) break;
+        if (process.env.OMEGA_JOB_ID && job.id !== process.env.OMEGA_JOB_ID) continue;
         let claim: Claim;
         try { claim = await backend.claim(job, shutdown.signal); }
         catch { continue; } // An atomic claim may legitimately lose to another worker.

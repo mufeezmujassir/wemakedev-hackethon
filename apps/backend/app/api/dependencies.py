@@ -55,6 +55,9 @@ def scoped_ticket(db: Session, ticket_id: UUID, user: User):
     ticket = db.get(Ticket, ticket_id)
     if ticket is None or (user.role == "CUSTOMER" and ticket.tenant_id != user.tenant_id):
         raise DomainError("NOT_FOUND", "Ticket not found", 404)
+    if ticket.project_id:
+        from app.services.commercial import project_access
+        project_access(db, ticket.project_id, user)
     return ticket
 
 
@@ -63,4 +66,7 @@ def scoped_requirement(db: Session, requirement_id: UUID, user: User):
     item = db.get(Requirement, requirement_id)
     if item is None or (user.role == "CUSTOMER" and (item.status != "ACTIVE" or item.tenant_id not in (None, user.tenant_id))):
         raise DomainError("NOT_FOUND", "Requirement not found", 404)
+    if item.project_id:
+        from app.services.commercial import project_access
+        project_access(db, item.project_id, user)
     return item

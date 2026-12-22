@@ -11,8 +11,10 @@ export async function runTirion(config: WorkerConfig, workspace: string, prompt:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.repairTimeoutMs);
   signal.addEventListener("abort", () => controller.abort(), { once: true });
-  const args = ["--prompt", prompt, "--format", "jsonl", "--access", "allow", "--prompt-permission-mode", "fail-on-ask", "--timeout", String(Math.ceil(config.repairTimeoutMs / 1000)), "--ephemeral"];
+  const args = ["--prompt", "-", "--format", "jsonl", "--access", "workspace", "--max-model-requests", "8", "--prompt-permission-mode", "fail-on-ask", "--timeout", String(Math.ceil(config.repairTimeoutMs / 1000)), "--ephemeral"];
   const child = spawn(config.tirionExecutable, args, { cwd: workspace, shell: false, windowsHide: true, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }, signal: controller.signal });
+  child.stdin.on("error", () => controller.abort());
+  child.stdin.end(prompt);
   let stdout = "", stderr = "";
   child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8").slice(0, Math.max(0, config.maxRepairOutputBytes - stdout.length)); });
   child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8").slice(0, Math.max(0, config.maxRepairOutputBytes - stderr.length)); });

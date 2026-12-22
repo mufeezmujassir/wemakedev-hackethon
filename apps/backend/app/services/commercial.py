@@ -1,7 +1,7 @@
 """Organization/project authorization and trusted execution-profile resolution."""
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
@@ -57,6 +57,21 @@ def project_access(db: Session, project_id: UUID, user: User, *, write: bool = F
     return project
 
 
+def visible_project_scope(column, user: User):
+    """Keep legacy records available while scoping project-owned review data."""
+    projects = select(Project.id).where(Project.status == "ACTIVE")
+    if user.role == "CUSTOMER":
+        projects = projects.join(ProjectCustomer).where(
+            ProjectCustomer.customer_tenant_id == user.tenant_id, ProjectCustomer.status == "ACTIVE"
+        )
+    else:
+        projects = projects.join(OrganizationMembership, OrganizationMembership.organization_id == Project.organization_id).where(
+            OrganizationMembership.user_id == user.id, OrganizationMembership.status == "ACTIVE",
+            OrganizationMembership.role != "CUSTOMER",
+        )
+    return or_(column.is_(None), column.in_(projects))
+
+
 def project_context(db: Session, project_id: UUID):
     project = db.get(Project, project_id)
     if project is None or project.status != "ACTIVE":
@@ -97,8 +112,4 @@ def resolve_ticket_project(db: Session, tenant_id: UUID, project_id: UUID | None
         project = projects[0] if projects else None
     if project is None:
         return None
-    repository = db.scalar(select(ProjectRepository).where(ProjectRepository.project_id == project.id, ProjectRepository.status == "ACTIVE").order_by(ProjectRepository.created_at))
-    profile = db.scalar(select(ProjectExecutionProfile).where(ProjectExecutionProfile.project_id == project.id, ProjectExecutionProfile.status == "ACTIVE").order_by(ProjectExecutionProfile.profile_version.desc()))
-    if repository is None or profile is None:
-        raise DomainError("REPOSITORY_ACCESS_BLOCKED", "Project has no active execution profile", 409)
-    return project, repository, profile
+    return project_context(db, project.id)

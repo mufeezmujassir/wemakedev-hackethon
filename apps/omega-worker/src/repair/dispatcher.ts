@@ -1,7 +1,6 @@
+import { gitExecutable } from "../git.js";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import type { WorkerConfig } from "../config.js";
 import type { BackendClient, Claim, Run } from "../backend.js";
 import { createCandidateWorkspace, removeCandidateWorkspace, type CandidateWorkspace } from "./workspace-manager.js";
@@ -38,7 +37,7 @@ export function deterministicSubprocessExecutor(executable: string, args: string
 }
 
 async function git(root: string, args: string[], signal: AbortSignal): Promise<string> {
-  const child = spawn("git", ["-C", root, ...args], { shell: false, windowsHide: true, signal, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } });
+  const child = spawn(gitExecutable, ["-C", root, ...args], { shell: false, windowsHide: true, signal, env: { SystemRoot: process.env.SystemRoot } });
   let output = ""; let error = "";
   child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString("utf8").slice(0, 100000); });
   child.stderr.on("data", (chunk: Buffer) => { error += chunk.toString("utf8").slice(0, 4000); });
@@ -54,47 +53,56 @@ export async function dispatchRepair(input: { config: WorkerConfig; backend: Bac
   if (attemptNumber > input.config.repairMaxAttempts) {
     return { status: "FAILED", diff: { modified: [], unauthorized: [], protected: [], valid: false }, target: null, protected: [], sonar: "NOT_EXECUTED" };
   }
+  if (!input.executor && !input.config.allowIsolatedRepair) throw new Error("Isolated repair disabled");
+  if (await git(input.config.targetRepoPath, ["rev-parse", "--show-prefix"], input.signal)) {
+    throw new Error("Repair requires a standalone registered Git checkout");
+  }
   const executor = input.executor ?? tirionExecutor(input.config);
   const branch = `promisegate/repair/${input.repair.id}`;
   const workspace = await createCandidateWorkspace(input.config, input.run.source_revision ?? "", branch);
   try {
-    const prompt = buildRepairPrompt({ project: String(input.run.project_id ?? "authorized-project"), ticket: "authorized ticket context", requirements: input.run.input_snapshot ?? {}, expected: input.scope.expected_behavior, observed: input.scope.observed_behavior, sourcePaths: input.scope.source_paths, evidence: [], strategy: input.scope.proposed_strategy, protectedPaths: input.config.protectedPaths, tests: input.scope.protected_test_selectors ?? [] });
+    const snapshot = input.run.input_snapshot as { ticket?: { description?: string }; requirements?: unknown[] } | undefined;
+    const prompt = buildRepairPrompt({ project: String(input.run.project_id ?? "authorized-project"), ticket: snapshot?.ticket?.description ?? input.scope.observed_behavior, requirements: snapshot?.requirements ?? [], expected: input.scope.expected_behavior, observed: input.scope.observed_behavior, sourcePaths: input.scope.source_paths, evidence: { baseline: workspace.baselineRevision, failure: input.scope.failure }, strategy: input.scope.proposed_strategy, protectedPaths: input.config.protectedPaths, tests: input.scope.protected_test_selectors ?? [] });
     let attempt: TirionResult;
     try {
       attempt = await executor.execute(workspace, prompt, input.signal);
     } catch (error) {
       attempt = { exitCode: null, stdout: "", stderr: error instanceof Error ? error.message : "repair executor failed", durationMs: 0, promptHash: createHash("sha256").update(prompt).digest("hex") };
     }
-    if (input.backend.recordRepairAttempt) await input.backend.recordRepairAttempt(input.claim, input.repair.id, { attempt_number: attemptNumber, status: attempt.exitCode === 0 ? "COMPLETED" : "FAILED", prompt_hash: attempt.promptHash, coding_agent_exit_code: attempt.exitCode, sanitized_stdout: attempt.stdout, sanitized_stderr: attempt.stderr, execution_duration_ms: attempt.durationMs, changed_file_summary: { modified: [] }, error_code: attempt.exitCode === 0 ? undefined : "TIRION_FAILED" });
-    if (attempt.exitCode !== 0) return { status: "FAILED", diff: { modified: [], unauthorized: [], protected: [], valid: false }, target: null, protected: [], sonar: "NOT_EXECUTED" };
-    const trackedNames = (await git(workspace.path, ["diff", "--name-only", "--relative"], input.signal)).split(/\r?\n/).filter(Boolean);
+    const record = async (status: string, modified: string[], error_code?: string) => {
+      await input.backend.recordRepairAttempt?.(input.claim, input.repair.id, {
+        attempt_number: attemptNumber, status, prompt_hash: attempt.promptHash,
+        coding_agent_exit_code: attempt.exitCode, execution_duration_ms: attempt.durationMs,
+        changed_file_summary: { modified }, error_code,
+      });
+    };
+    if (attempt.exitCode !== 0) {
+      await record("FAILED", [], "TIRION_FAILED");
+      return { status: "FAILED", diff: { modified: [], unauthorized: [], protected: [], valid: false }, target: null, protected: [], sonar: "NOT_EXECUTED" };
+    }
+    const trackedNames = (await git(workspace.path, ["diff", "--name-only", "--no-renames", workspace.baselineRevision, "--"], input.signal)).split(/\r?\n/).filter(Boolean);
     const statusNames = (await git(workspace.path, ["status", "--porcelain=v1", "--untracked-files=all"], input.signal)).split(/\r?\n/).filter(line => line.startsWith("?? ")).map(line => line.slice(3).trim()).filter(Boolean);
     const names = [...new Set([...trackedNames, ...statusNames])];
     const diff = validateDiff(names, input.scope.source_paths, input.config.protectedPaths);
-    if (!diff.valid) return { status: "REJECTED", diff, target: null, protected: [], sonar: "NOT_EXECUTED" };
+    const valid = diff.valid && !statusNames.length && names.length > 0 &&
+      await git(workspace.path, ["rev-parse", "HEAD"], input.signal) === workspace.baselineRevision;
     const targetSelector = input.scope.target_test_selector;
-    if (!targetSelector) return { status: "INSUFFICIENT_EVIDENCE", diff, target: null, protected: [], sonar: "NOT_EXECUTED" };
+    if (!valid || !targetSelector) {
+      const status = valid ? "INSUFFICIENT_EVIDENCE" : "REJECTED";
+      await record("REJECTED", diff.modified, valid ? "MISSING_SELECTOR" : "INVALID_DIFF");
+      return { status, diff: { ...diff, valid }, target: null, protected: [], sonar: "NOT_EXECUTED" };
+    }
+    await record("TESTING", diff.modified);
     const target = await input.testExecutor(workspace, targetSelector, input.signal);
     const protectedResults = [];
     for (const selector of input.scope.protected_test_selectors ?? []) protectedResults.push(await input.testExecutor(workspace, selector, input.signal));
-    if (input.backend.evidence) {
-      const results = [target, ...protectedResults];
-      for (const result of results) await input.backend.evidence(input.claim, input.run, {
-        evidence_key: `repair:${input.repair.id}:${result.selector}`,
-        evidence_type: "REPAIR_TEST_RESULT",
-        tool_name: "run_approved_test",
-        source_revision: input.run.source_revision,
-        exit_code: result.exit_code,
-        actual_result: { ...result, trusted: true, candidate_repair_id: input.repair.id },
-        content_sha256: createHash("sha256").update(JSON.stringify(result)).digest("hex"),
-      });
-    }
+    // Investigation runs are immutable. Persist candidate tests with the POST_REPAIR evaluation.
     const candidateRevision = await git(workspace.path, ["rev-parse", "HEAD"], input.signal);
     const treeMaterial = [await git(workspace.path, ["ls-files", "-s"], input.signal), await git(workspace.path, ["diff", "--binary", "--no-ext-diff"], input.signal), await git(workspace.path, ["status", "--porcelain=v1", "--untracked-files=all"], input.signal)].join("\n");
     const treeHash = createHash("sha256").update(treeMaterial).digest("hex");
     const candidateIdentity = createHash("sha256").update(`${candidateRevision}:${treeHash}`).digest("hex");
     const sonar = await input.sonar(workspace, treeHash, input.signal);
-    const gate = await (input.backend as any).evaluateCandidate(input.claim, input.run, input.repair.id, { pre_repair_evaluation_id: input.scope.pre_repair_gate_id, candidate_reference: workspace.path, candidate_revision: candidateIdentity, candidate_source_tree_hash: treeHash, modified_paths: diff.modified, protected_path_hashes: {}, target_test: target, protected_tests: Object.fromEntries(protectedResults.map(item => [item.selector, item])), sonarqube_status: sonar, sonarqube_source_identity: treeHash });
+    const gate = await input.backend.evaluateCandidate(input.claim, input.run, input.repair.id, { pre_repair_evaluation_id: input.scope.pre_repair_gate_id, candidate_reference: workspace.path, candidate_revision: candidateIdentity, candidate_source_tree_hash: treeHash, modified_paths: diff.modified, protected_path_hashes: {}, target_test: target, protected_tests: Object.fromEntries(protectedResults.map(item => [item.selector, item])), sonarqube_status: sonar, sonarqube_source_identity: treeHash });
     if (gate?.decision !== "PASSED") return { status: "REJECTED", diff, target, protected: protectedResults, sonar };
     let pullRequest;
     if (input.config.allowAutonomousPrCreation && input.pullRequest && sonar === "PASSED") {

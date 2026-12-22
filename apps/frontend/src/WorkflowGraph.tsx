@@ -28,7 +28,11 @@ export type Run = {
   current_stage?: string
   status: string
   created_at?: string
-  input_snapshot?: { ticket?: Issue }
+  input_snapshot?: { ticket?: Issue; project?: { name?: string }; requirements?: { id: string; requirement_key: string; version: number }[] }
+  result?: { outcome?: string; limitation?: string; triage?: { relevant_requirement_ids?: string[] }; verification?: { decision_summary?: string } }
+  recovery_count?: number
+  started_at?: string
+  finished_at?: string
   error_code?: string
 }
 export type Step = {
@@ -38,6 +42,7 @@ export type Step = {
   status: string
   attempt_number: number
   duration_ms: number
+  output_summary?: { summary?: string; decision_summary?: string; error?: string }
 }
 export type Repair = {
   id: string
@@ -143,7 +148,7 @@ export function WorkflowGraph({
                 a.status +
                 ' · ' +
                 a.duration_ms +
-                ' ms',
+                ' ms ' + (a.output_summary?.summary ?? a.output_summary?.decision_summary ?? a.output_summary?.error ?? ''),
             )
             .join(' / ') || (current ? run?.id : undefined),
       }
@@ -194,11 +199,22 @@ export function WorkflowGraph({
               {run.status}
             </span>
             {run.error_code}
+            <span>{run.input_snapshot?.project?.name}</span>
+            <span>{run.result?.outcome?.replaceAll('_', ' ')}</span>
+            {run.recovery_count !== undefined && <span>Recoveries {run.recovery_count}</span>}
           </>
         ) : (
           <span>Workflow map · No run selected</span>
         )}
       </div>
+      {run && <details>
+        <summary>Run details and requirements</summary>
+        <p>{run.id}</p>
+        <p>{run.started_at} {run.finished_at && ' to ' + run.finished_at}</p>
+        <p>{run.result?.limitation ?? run.result?.verification?.decision_summary}</p>
+        {run.input_snapshot?.requirements?.filter(r => run.result?.triage?.relevant_requirement_ids?.includes(r.id))
+          .map(r => <p key={r.id}>{r.requirement_key} · version {r.version}</p>)}
+      </details>}
       <ol className="canvas">
         {stages.map(
           ({ label, icon: Icon, state, detail, caption, moving }, i) => (
@@ -210,6 +226,7 @@ export function WorkflowGraph({
                 </svg>
               )}
               <button
+                type="button"
                 className="node"
                 aria-expanded={expanded === label}
                 onClick={() => expand(expanded === label ? '' : label)}

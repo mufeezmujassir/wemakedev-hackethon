@@ -1,4 +1,5 @@
 export type ProviderFailureKind =
+  | "CONTEXT_TOO_LARGE"
   | "RATE_LIMITED"
   | "INVALID_CREDENTIALS"
   | "ACCESS_RESTRICTED"
@@ -37,9 +38,11 @@ export function classifyProviderError(error: unknown): ProviderFailure {
   const message = value?.message ?? String(error);
   const lower = message.toLowerCase();
   const retry = retryAfterMs(value?.response?.headers);
+  if (status === 413 || lower.includes("context length")) return { kind: "CONTEXT_TOO_LARGE", status, message };
   if (status === 429 || lower.includes("rate limit") || lower.includes("too many requests")) return { kind: "RATE_LIMITED", status, retryAfterMs: retry, message };
   if (status === 401 || lower.includes("unauthorized") || lower.includes("invalid api key")) return { kind: "INVALID_CREDENTIALS", status, message };
   if (status === 403 || lower.includes("forbidden") || lower.includes("access denied")) return { kind: "ACCESS_RESTRICTED", status, message };
+  if (["EAI_AGAIN", "ENETUNREACH", "ECONNREFUSED"].includes(value?.code ?? "") || lower.includes("fetch failed")) return { kind: "TEMPORARY_OUTAGE", status, message };
   if (value?.code === "ETIMEDOUT" || value?.code === "ECONNRESET" || lower.includes("timeout")) return { kind: "NETWORK_TIMEOUT", status, retryAfterMs: retry, message };
   if (status !== undefined && status >= 500 || lower.includes("service unavailable") || lower.includes("temporarily unavailable")) return { kind: "TEMPORARY_OUTAGE", status, retryAfterMs: retry, message };
   if (lower.includes("json") || lower.includes("schema") || lower.includes("structured output")) return { kind: "INVALID_OUTPUT", status, message };
@@ -58,7 +61,7 @@ export function withinTokenBudget(input: string, outputBudget: number, inputBudg
 
 export class ProviderResilienceError extends Error {
   constructor(readonly failure: ProviderFailure) {
-    super(`Provider ${failure.kind}: ${failure.message}`);
+    super(`Provider ${failure.kind} ${failure.status ?? ""}`);
     this.name = "ProviderResilienceError";
   }
 }

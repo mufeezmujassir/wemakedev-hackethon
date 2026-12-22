@@ -8,8 +8,8 @@ const envelope = z.object({ success: z.literal(true), data: z.unknown() });
 
 export type Job = z.infer<typeof jobSchema>;
 export type Claim = z.infer<typeof claimSchema>;
-export type Run = { id: string; job_id: string; run_number: number; status: string; current_stage: string; project_id?: string | null; source_revision?: string | null; source_tree_hash?: string | null; recovery_count?: number; input_snapshot?: unknown };
-export type Evidence = { id: string; evidence_key: string; evidence_type: string; exit_code?: number | null; source_revision?: string | null; actual_result?: Record<string, unknown> | null };
+export type Run = { id: string; job_id: string; run_number: number; status: string; current_stage: string; project_id?: string | null; source_revision?: string | null; source_tree_hash?: string | null; recovery_count?: number; result?: Record<string, unknown>; input_snapshot?: unknown };
+export type Evidence = { id: string; source_reference?: string | null; evidence_key: string; evidence_type: string; exit_code?: number | null; source_revision?: string | null; actual_result?: Record<string, unknown> | null };
 
 export class BackendClient {
   constructor(private readonly config: WorkerConfig, private readonly transport: typeof fetch = fetch) {}
@@ -29,7 +29,11 @@ export class BackendClient {
   }
 
   pending(signal?: AbortSignal): Promise<Job[]> {
-    return this.request("/internal/jobs/pending", "GET", undefined, signal).then(data =>
+    const query = new URLSearchParams();
+    if (process.env.OMEGA_SUBMITTED_ONLY === "true") query.set("submitted_only", "true");
+    if (process.env.OMEGA_JOB_ID) query.set("job_id", id.parse(process.env.OMEGA_JOB_ID));
+    const path = "/internal/jobs/pending" + (query.size ? "?" + query.toString() : "");
+    return this.request(path, "GET", undefined, signal).then(data =>
       z.object({ data: z.array(jobSchema) }).parse({ data }).data);
   }
   claim(job: Job, signal?: AbortSignal): Promise<Claim> {
@@ -109,7 +113,7 @@ export class BackendClient {
   }
   async listEvidence(claim: Claim, run: Run): Promise<Evidence[]> {
     const result = await this.request(`/internal/runs/${run.id}/evidence`, "GET", undefined, undefined, claim);
-    return z.array(z.object({ id, evidence_key: z.string(), evidence_type: z.string(),
+    return z.array(z.object({ id, stdout: z.string().nullable().optional(), stderr: z.string().nullable().optional(), tool_name: z.string().nullable().optional(), source_reference: z.string().nullable().optional(), evidence_key: z.string(), evidence_type: z.string(),
       exit_code: z.number().nullable().optional(), source_revision: z.string().nullable().optional(),
       actual_result: z.record(z.string(), z.unknown()).nullable().optional() })).parse(result);
   }

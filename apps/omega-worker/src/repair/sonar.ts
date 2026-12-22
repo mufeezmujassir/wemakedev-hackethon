@@ -6,7 +6,7 @@ export type SonarQualityGate = "PASSED" | "FAILED" | "PENDING" | "UNAVAILABLE" |
 
 export async function runSonarQualityGate(scanner: string | undefined, workspace: CandidateWorkspace, sourceTreeHash: string, signal: AbortSignal): Promise<SonarQualityGate> {
   if (!scanner) return "NOT_EXECUTED";
-  const child = spawn(scanner, ["-Dsonar.qualitygate.wait=true", `-Dsonar.projectBaseDir=${workspace.path}`, `-Dpromisegate.sourceTreeHash=${sourceTreeHash}`], { cwd: workspace.path, shell: false, windowsHide: true, signal });
+  const child = spawn(scanner, ["-Dsonar.qualitygate.wait=true", `-Dsonar.projectBaseDir=${workspace.path}`, `-Dpromisegate.sourceTreeHash=${sourceTreeHash}`], { cwd: workspace.path, shell: false, windowsHide: true, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, SONAR_TOKEN: process.env.SONAR_TOKEN }, signal });
   let output = "";
   child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString("utf8").slice(0, 65536); });
   child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString("utf8").slice(0, 65536); });

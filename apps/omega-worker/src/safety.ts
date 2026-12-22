@@ -77,7 +77,7 @@ export async function runApprovedTest(config: WorkerConfig, selector: string, si
       ? { executable: config.executablePath, args: ["-m", "pytest", selector, "-q", "--maxfail=1"] }
       : config.runnerType === "VITEST"
         ? { executable: config.executablePath, args: ["exec", "vitest", "run", selector] }
-        : { executable: config.executablePath, args: ["test", "--", selector] };
+        : { executable: config.executablePath, args: /(?:^|[\\/])node(?:\.exe)?$/i.test(config.executablePath) ? ["--test", selector] : ["test", "--", selector] };
     const child = spawn(command.executable, command.args, {
       cwd: config.workingDirectory, env, shell: false, signal: controller.signal, windowsHide: true,
     });

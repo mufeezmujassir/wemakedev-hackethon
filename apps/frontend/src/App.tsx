@@ -53,20 +53,28 @@ type Project = { id: string; name: string; slug: string; status?: string }
 const configuredApi = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 const API = configuredApi.replace(/\/api\/?$/, '/api/v1')
 
+let session: { access_token: string; refresh_token?: string } | null = null
+
+function clearSession() {
+  session = null
+  refreshInFlight = null
+  localStorage.removeItem('promisegate_token')
+  localStorage.removeItem('promisegate_refresh_token')
+}
+
 let refreshInFlight: Promise<string | null> | null = null
 
 async function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight
-  const refreshToken = localStorage.getItem('promisegate_refresh_token')
+  const refreshToken = session?.refresh_token
   if (!refreshToken) return null
   refreshInFlight = (async () => {
     const response = await fetch(`${API}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) })
     if (!response.ok) return null
     const body = await response.json()
     const data = body.data ?? body
-    if (!data.access_token) return null
-    localStorage.setItem('promisegate_token', data.access_token)
-    if (data.refresh_token) localStorage.setItem('promisegate_refresh_token', data.refresh_token)
+    if (!data.access_token || session?.refresh_token !== refreshToken) return null
+    session = { access_token: data.access_token, refresh_token: data.refresh_token ?? refreshToken }
     return data.access_token
   })()
   try { return await refreshInFlight } finally { refreshInFlight = null }
@@ -74,11 +82,11 @@ async function refreshAccessToken(): Promise<string | null> {
 
 async function authenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const makeRequest = (token: string | null) => fetch(`${API}${path}`, { ...init, credentials: 'include', headers: { Accept: 'application/json', ...(init.headers ?? {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
-  let response = await makeRequest(localStorage.getItem('promisegate_token'))
+  let response = await makeRequest(session?.access_token ?? null)
   if (response.status === 401 && path !== '/auth/refresh') {
     const token = await refreshAccessToken()
     if (token) response = await makeRequest(token)
-    else { localStorage.removeItem('promisegate_token'); localStorage.removeItem('promisegate_refresh_token'); window.dispatchEvent(new Event('promisegate-session-expired')) }
+    else { clearSession(); window.dispatchEvent(new Event('promisegate-session-expired')) }
   }
   return response
 }
@@ -183,8 +191,7 @@ function Login({ onLogin, expired = false }: { onLogin: (token: string) => void;
         email,
         password,
       })
-      localStorage.setItem('promisegate_token', result.access_token)
-      localStorage.setItem('promisegate_refresh_token', result.refresh_token)
+      session = result
       onLogin(result.access_token)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Login failed')
@@ -229,24 +236,22 @@ function Login({ onLogin, expired = false }: { onLogin: (token: string) => void;
 }
 
 function App() {
-  const [token, setToken] = useState(() =>
-    localStorage.getItem('promisegate_token'),
-  )
+  const [token, setToken] = useState<string | null>(null)
+  const [client] = useState(() => new QueryClient())
   const [sessionExpired, setSessionExpired] = useState(false)
   useEffect(() => {
-    const expire = () => { setSessionExpired(true); setToken(null) }
+    clearSession()
+    const expire = () => { client.clear(); setSessionExpired(true); setToken(null) }
     window.addEventListener('promisegate-session-expired', expire)
     return () => window.removeEventListener('promisegate-session-expired', expire)
-  }, [])
-  const [client] = useState(() => new QueryClient())
+  }, [client])
   if (!token) return <Login onLogin={value => { setSessionExpired(false); setToken(value) }} expired={sessionExpired} />
   return (
     <QueryClientProvider client={client}>
       <Workspace
         token={token}
         logout={() => {
-          localStorage.removeItem('promisegate_token')
-          localStorage.removeItem('promisegate_refresh_token')
+          clearSession()
           client.clear()
           setToken(null)
         }}
@@ -671,6 +676,9 @@ function WorkflowMonitor({
 }) {
   const [picked, pick] = useState('')
   const run = picked ? runs.data?.find((r) => r.id === picked) : runs.data?.[0]
+  const evidence = useApi<Array<{ id: string; evidence_type: string; source_reference?: string; exit_code?: number; stdout?: string }>>(
+    run ? '/agent-runs/' + run.id + '/evidence?page_size=100' : '', token, true,
+  )
   const steps = useApi<Step[]>(
     run ? `/agent-runs/${run.id}/steps?page_size=100` : '',
     token,
@@ -713,6 +721,14 @@ function WorkflowMonitor({
             </p>
           ),
       )}
+      {evidence.error && <p role="alert">Evidence unavailable · {evidence.error}</p>}
+      {evidence.data?.map(item => (
+        <details key={item.id}>
+          <summary>{item.evidence_type.replaceAll('_', ' ')} · {item.source_reference}</summary>
+          <p>Evidence {item.id}{typeof item.exit_code === 'number' && ' · Exit ' + item.exit_code}</p>
+          {item.stdout && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.stdout}</pre>}
+        </details>
+      ))}
       <WorkflowGraph
         key={run?.id}
         run={run}
@@ -845,7 +861,11 @@ function ManagementPage({
       : '',
     token,
   )
-  const selectedProjectId = project || projects.data?.[0]?.id
+  const ticketCustomers = useApi<Array<{ customer_tenant_id: string; customer_name: string; status: string }>>(
+    section === 'Support tickets' && role !== 'CUSTOMER' && values.project_id
+      ? `/organizations/projects/${values.project_id}/customers?page_size=100` : '', token,
+  )
+  const selectedProjectId = (values.mode === 'profile' && values.project_id) || project || projects.data?.[0]?.id
   const repositories = useApi<
     Array<{
       id: string
@@ -926,6 +946,21 @@ function ManagementPage({
               .filter(Boolean),
           },
         )
+      else if (section === 'Projects & repositories' && values.mode === 'profile') {
+        const repo = repositories.data?.find(r => r.id === values.repository_id)
+        if (!repo || !values.project_id) throw new Error('Choose a registered repository.')
+        const node = values.runner === 'NPM_TEST'
+        await postJson(`/organizations/projects/${values.project_id}/execution-profiles`, {
+          repository_id: repo.id,
+          runner_type: node ? 'NPM_TEST' : 'PYTEST',
+          executable_reference: node ? 'node' : '.venv/Scripts/python.exe',
+          working_directory: repo.workspace_reference,
+          approved_command_templates: [node ? 'node --test {selector}' : 'pytest {selector} -q --maxfail=1'],
+          approved_test_roots: [values.test_root],
+          allowed_source_roots: [values.source_root],
+          protected_paths: [values.test_root, '.env', '.git', '.github', 'node_modules', 'data'],
+        })
+      }
       else if (section === 'Projects & repositories')
         await postJson(`/organizations/${organizationId}/projects`, {
           organization_id: organizationId,
@@ -940,6 +975,7 @@ function ManagementPage({
           title: values.title,
           description: values.description,
           project_id: values.project_id || undefined,
+          tenant_id: role === 'CUSTOMER' ? undefined : values.tenant_id,
           expected_behavior: values.expected_behavior,
           actual_behavior: values.actual_behavior,
           classification: values.classification || 'UNCLASSIFIED',
@@ -1091,9 +1127,31 @@ function ManagementPage({
           <select value={values.mode || 'project'} onChange={set('mode')}>
             <option value="project">Create project</option>
             <option value="repository">Register repository</option>
+            <option value="profile">Approve execution profile</option>
           </select>
         </label>
-        {values.mode === 'repository' ? (
+        {values.mode === 'profile' ? (
+          <>
+            {projectField()}
+            <label>Registered repository
+              <select required disabled={!values.project_id} value={values.repository_id ?? ''} onChange={set('repository_id')}>
+                <option value="">Choose a repository</option>
+                {values.project_id && repositories.data?.filter(r => r.status === 'ACTIVE').map(r =>
+                  <option key={r.id} value={r.id}>{r.repository_name} ({r.workspace_reference})</option>)}
+              </select>
+            </label>
+            {repositories.error && <span role="alert">{repositories.error}</span>}
+            <label>Test runner
+              <select value={values.runner || 'PYTEST'} onChange={set('runner')}>
+                <option value="PYTEST">Python / pytest</option>
+                <option value="NPM_TEST">Node / node --test</option>
+              </select>
+            </label>
+            <Field label="Allowed source directory" name="source_root" value={values.source_root} onChange={set('source_root')} required />
+            <Field label="Protected test directory" name="test_root" value={values.test_root} onChange={set('test_root')} required />
+            <p>Saving approves a new profile version. Only approve reviewed code in a restricted worker environment.</p>
+          </>
+        ) : values.mode === 'repository' ? (
           <>
             {projectField()}
             <Field
@@ -1115,6 +1173,12 @@ function ManagementPage({
               </select>
             </label>
             <Field
+              label="Default branch"
+              name="default_branch"
+              value={values.default_branch}
+              onChange={set('default_branch')}
+            />
+            <Field
               label="Managed workspace reference"
               name="workspace_reference"
               value={values.workspace_reference}
@@ -1122,7 +1186,8 @@ function ManagementPage({
               required
             />
             <Field
-              label="Remote URL (optional)"
+              label={values.provider === "GITHUB" ? "GitHub URL (https://github.com/owner/repo)" : "Remote URL (optional)"}
+              required={values.provider === "GITHUB"}
               name="repository_url"
               value={values.repository_url}
               onChange={set('repository_url')}
@@ -1194,7 +1259,17 @@ function ManagementPage({
           value={values.actual_behavior}
           onChange={set('actual_behavior')}
         />
-        {projectField(false)}
+        {projectField(role !== 'CUSTOMER')}
+        {role !== 'CUSTOMER' && (
+          <label>Customer
+            <select required value={values.tenant_id ?? ''} onChange={set('tenant_id')}>
+              <option value="">{ticketCustomers.loading ? 'Loading customers...' : 'Select a linked customer'}</option>
+              {ticketCustomers.data?.filter(c => c.status === 'ACTIVE').map(c =>
+                <option key={c.customer_tenant_id} value={c.customer_tenant_id}>{c.customer_name}</option>)}
+            </select>
+            {ticketCustomers.error && <span role="alert">{ticketCustomers.error}</span>}
+          </label>
+        )}
       </>
     ) : section === 'Requirements' ? (
       <>
@@ -1331,7 +1406,7 @@ function ManagementPage({
   const customerAction = async (id: string, kind: string, action: 'activate' | 'deactivate' | 'delete') => {
     try {
       const status = action === 'activate' ? 'ACTIVE' : action === 'deactivate' ? 'INACTIVE' : kind === 'Customer' ? 'ARCHIVED' : 'INACTIVE'
-      await patchJson(kind === 'Customer' ? `/tenants/${id}` : `/users/${id}/status`, kind === 'Customer' ? { status } : { status })
+      await patchJson(kind === 'Customer' ? `/tenants/${id}` : `/users/${id}/status`, { status })
       setMessage(`${kind} ${action}d.`)
       onCreated()
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Customer action failed') }
@@ -1385,7 +1460,7 @@ function ManagementPage({
             }
           >
             <DialogTitle>
-              {values.mode === 'repository' ? 'Register repository' : formTitle}
+              {values.mode === 'profile' ? 'Approve execution profile' : values.mode === 'repository' ? 'Register repository' : formTitle}
             </DialogTitle>
             <form className="entity-form" onSubmit={submit}>
               {form}
