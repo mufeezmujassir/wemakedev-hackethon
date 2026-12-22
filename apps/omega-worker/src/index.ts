@@ -1,5 +1,6 @@
 import { BackendClient, type Claim } from "./backend.js";
 import { loadConfig } from "./config.js";
+import { PublicationError } from "./repair/dispatcher.js";
 import { executeInvestigation, openJournal } from "./workflow.js";
 import { createLogger } from "./logger.js";
 import { boundedBackoffMs, ProviderResilienceError } from "./provider-resilience.js";
@@ -54,6 +55,13 @@ async function processJob(claim: Claim) {
     }
     log("JOB_COMPLETED", { job_id: claim.id, ticket_id: claim.ticket_id, run_id: run.id, status: "COMPLETED" });
   } catch (error) {
+    if (error instanceof PublicationError && !lostLease && claim.attempt_count < claim.max_attempts) {
+      try {
+        await backend.defer(claim, "PUBLICATION_PENDING", new Date(Date.now() + 30000).toISOString());
+        log("PUBLICATION_PENDING", { job_id: claim.id, status: "RETRY_PENDING" });
+      } catch { log("job_deferral_rejected", { job_id: claim.id }); }
+      return;
+    }
     const failure = error instanceof ProviderResilienceError ? error.failure : undefined;
     const transient = failure && (["RATE_LIMITED", "NETWORK_TIMEOUT", "TEMPORARY_OUTAGE"].includes(failure.kind) ||
       (failure.kind === "INVALID_OUTPUT" && claim.attempt_count === 1));

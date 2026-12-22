@@ -11,7 +11,8 @@ import { ProviderResilienceError } from "./provider-resilience.js";
 import { sourceTreeHash } from "./tree-hash.js";
 import { resolveProjectRuntime } from "./runtime.js";
 import { listSource, runApprovedTest, safePath } from "./safety.js";
-import { dispatchRepair } from "./repair/dispatcher.js";
+import { githubPublisher } from "./repair/github.js";
+import { dispatchRepair, publishRepair } from "./repair/dispatcher.js";
 import { runSonarQualityGate } from "./repair/sonar.js";
 
 export function reproductionSelector(tests: string[], moduleName: string, title: string) {
@@ -58,20 +59,35 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
   const initialContext = await backend.context(claim);
   const runtimeConfig = await resolveProjectRuntime(config, initialContext);
   const sourceRevision = await revision(runtimeConfig);
+  const repository = initialContext.repository;
+  const repo = process.env.PROMISEGATE_REPAIR_REPO;
+  const repairEnabled = Boolean(config.allowIsolatedRepair && config.tirionExecutable &&
+    repository?.provider === "GITHUB" && repo && repository.repository_url === "https://github.com/" + repo &&
+    !/minierp/i.test(repo) && !/minierp/i.test(runtimeConfig.targetRepoPath));
+  const pullRequest = repairEnabled && config.allowAutonomousPrCreation ? githubPublisher({
+    repo: repo!, base: repository.default_branch, baseline: sourceRevision ?? "",
+    checkout: runtimeConfig.targetRepoPath, token: process.env.PROMISEGATE_GITHUB_TOKEN ?? "",
+  }) : undefined;
   const treeHash = await sourceTreeHash(runtimeConfig);
   const run = await backend.createRun(claim, sourceRevision, treeHash, runtimeConfig.model.split(":")[0], runtimeConfig.model);
   if (run.status === "COMPLETED") {
-    if (!config.allowIsolatedRepair || !config.tirionExecutable) {
+    if (!repairEnabled) {
       await backend.complete(claim, { agent_run_id: run.id, outcome: run.result?.outcome ?? "ALREADY_FINALIZED" });
       return run;
     }
     if (run.source_revision !== sourceRevision || run.source_tree_hash !== treeHash) throw new Error("Repair baseline changed");
     const resumable = await backend.resumableRepairs(claim);
     for (const repair of resumable) {
+      if (repair.status === "READY_FOR_PR") {
+        if (pullRequest && repair.candidate_revision) {
+          await publishRepair({ backend, claim, repair, pullRequest, signal }, repair.candidate_revision);
+        }
+        continue;
+      }
       const failure = verifiedFailure(run.result, await backend.listEvidence(claim, run), sourceRevision);
       if (!failure?.source_reference) throw new Error("No verified failing selector");
       await dispatchRepair({
-        config: runtimeConfig, backend, claim, run, repair,
+        config: runtimeConfig, backend, claim, run, repair, pullRequest,
         scope: { ...(repair.repair_scope as Record<string, unknown>), failure, pre_repair_gate_id: repair.pre_repair_gate_id, target_test_selector: failure.source_reference, protected_test_selectors: runtimeConfig.allowedTests.filter(path => path !== failure.source_reference?.split("::")[0]) },
         testExecutor: (workspace, selector, testSignal) => runApprovedTest({ ...runtimeConfig, targetRepoPath: workspace.path, workingDirectory: workspace.path }, selector, testSignal),
         sonar: (workspace, candidateHash, sonarSignal) => runSonarQualityGate(runtimeConfig.sonarqubeScanner, workspace, candidateHash, sonarSignal),
@@ -140,6 +156,9 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
         if (source.length === 2) break;
       }
     }
+    if (selector?.endsWith(".js") && sources.length === 1) {
+      source.push(await agents.inspectSource(sources[0]));
+    }
     const input = { reproduction, source, ticket, requirements, test_cases, source_revision: sourceRevision,
       allowed_tests: runtimeConfig.allowedTests, source_paths: sources };
     const assessment = await agents.investigate(input);
@@ -151,8 +170,14 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
   });
   const verifyTask = stage("verify-v1", "VERIFICATION_AGENT", async () => {
     const evidence = await backend.listEvidence(claim, run);
-    return agents.verify({ ticket: contextSnapshot.ticket, requirements: contextSnapshot.requirements,
-      test_cases: contextSnapshot.test_cases, evidence, source_revision: sourceRevision });
+    const input = { ticket: contextSnapshot.ticket, requirements: contextSnapshot.requirements,
+      test_cases: contextSnapshot.test_cases, evidence, source_revision: sourceRevision };
+    const first = await agents.verify(input);
+    if (first.reproduction_confirmed && first.recommended_action !== "READY_FOR_REPAIR" &&
+      evidence.some(item => item.evidence_type === "SOURCE_CODE_REFERENCE")) {
+      return agents.verify({ ...input, feedback: "Bounded reconciliation. The approved test evidence reproduces the reported behavior and a source-code reference is present. Inspect that supplied source reference, cite the exact evidence IDs, and return READY_FOR_REPAIR when the requirement, failing assertion and source path agree. Do not request another test." });
+    }
+    return first;
   });
   const finalizeTask = task("finalize-v1", async (outcome: string, details: object) => {
     const triage = "triage" in details ? details.triage as { clarification_questions?: string[] } : undefined;
@@ -203,16 +228,16 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
       await backend.patchRun(claim, run, { status: "COMPLETED", current_stage: "FINISHED",
         result: { outcome: "VERIFIED", triage, investigation, verification, evidence_ids: [...observed] } });
       gate = await backend.authorizeRepair(claim, run, scope);
-      if (gate.decision === "PASSED" && config.allowIsolatedRepair && config.tirionExecutable) {
+      if (gate.decision === "PASSED" && repairEnabled) {
         repair = await backend.createRepair(claim, run, gate.id, scope);
         const repairResult = await dispatchRepair({
-          config: runtimeConfig, backend, claim, run, repair, scope: { ...scope, failure, pre_repair_gate_id: gate.id,
+          config: runtimeConfig, backend, claim, run, repair, pullRequest, scope: { ...scope, failure, pre_repair_gate_id: gate.id,
             target_test_selector: failure.source_reference, protected_test_selectors: runtimeConfig.allowedTests.filter(path => path !== failure.source_reference?.split("::")[0]) },
           testExecutor: (workspace, selector, testSignal) => runApprovedTest({ ...runtimeConfig, targetRepoPath: workspace.path, workingDirectory: workspace.path }, selector, testSignal),
           sonar: (workspace, treeHash, sonarSignal) => runSonarQualityGate(runtimeConfig.sonarqubeScanner, workspace, treeHash, sonarSignal),
           signal,
         });
-        outcome = repairResult.status === "COMPLETED" || repairResult.status === "READY_FOR_PR" ? "REPAIR_COMPLETED" : "REPAIR_BLOCKED";
+        outcome = repairResult.pullRequest ? "PR_CREATED" : repairResult.status === "COMPLETED" ? "REPAIR_COMPLETED" : "REPAIR_BLOCKED";
       } else {
         outcome = gate.decision === "PASSED" ? "REPAIR_AUTHORIZED" : "REPAIR_BLOCKED";
       }

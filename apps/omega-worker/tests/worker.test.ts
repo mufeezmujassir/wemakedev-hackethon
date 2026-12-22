@@ -186,6 +186,7 @@ test("job context read is fenced by worker and lease headers", async () => {
 
 test("context, transport and schema failures remain distinct", () => {
   expect(classifyProviderError({status: 413}).kind).toBe("CONTEXT_TOO_LARGE");
+  expect(classifyProviderError({status: 400, message: "response validation failed"}).kind).toBe("INVALID_OUTPUT");
   expect(classifyProviderError({code: "EAI_AGAIN"}).kind).toBe("TEMPORARY_OUTAGE");
   expect(classifyProviderError(new Error("invalid JSON schema")).kind).toBe("INVALID_OUTPUT");
   expect(loadConfig(baseEnv).allowIsolatedRepair).toBe(false);

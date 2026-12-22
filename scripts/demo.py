@@ -20,8 +20,11 @@ PY = sys.executable
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--billing-repo", help="Register the separate synthetic billing checkout as owner/repo")
     parser.add_argument("--watch", action="store_true", help="Investigate new synthetic tickets via free OpenRouter")
     args = parser.parse_args()
+    if args.watch and args.billing_repo:
+        parser.error("Use a dedicated project-scoped worker for billing")
     for port in (18000, 18001, 15173, 15174):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", port))
@@ -63,6 +66,11 @@ def main():
                     time.sleep(.5)
             else:
                 raise RuntimeError("Backend did not start")
+        if args.billing_repo:
+            from billing_demo import register
+            with sqlite3.connect((folder / "pg.db").as_uri() + "?mode=ro", uri=True) as db:
+                org = db.execute("select organization_id from projects where id=?", (project,)).fetchone()[0]
+            register(args.billing_repo, str(UUID(tenant)), str(UUID(org)), password)
         erp.update(PROMISEGATE_SUPPORT_TOKEN=response.json()["data"]["access_token"],
                    PROMISEGATE_TENANT_MAP='{"RETAIL_A":"' + str(UUID(tenant)) + '"}',
                    PROMISEGATE_PROJECT_ID=str(UUID(project)))

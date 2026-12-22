@@ -1,10 +1,10 @@
 import { gitExecutable } from "../git.js";
-import { access, mkdir, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import type { WorkerConfig } from "../config.js";
 
-export type CandidateWorkspace = { path: string; baselineRevision: string; branch: string };
+export type CandidateWorkspace = { path: string; candidateRevision?: string; baselineRevision: string; branch: string };
 
 function contained(root: string, target: string) {
   const rel = relative(root, target);
@@ -26,9 +26,8 @@ export async function createCandidateWorkspace(config: WorkerConfig, baselineRev
   const root = resolve(config.workspaceRoot, "workspaces", "repairs");
   await mkdir(root, { recursive: true });
   const rootReal = await realpath(root);
-  const path = resolve(rootReal, branch.replaceAll("/", "--"));
+  const path = await mkdtemp(resolve(rootReal, branch.replaceAll("/", "--") + "-"));
   contained(rootReal, path);
-  try { await access(path); throw new Error("Repair workspace already exists"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   await git(config.targetRepoPath, ["diff", "--quiet", baselineRevision, "--"]);
   await git(config.targetRepoPath, ["worktree", "add", "--detach", path, baselineRevision]);
   return { path, baselineRevision, branch };

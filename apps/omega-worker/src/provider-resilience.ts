@@ -45,6 +45,7 @@ export function classifyProviderError(error: unknown): ProviderFailure {
   if (["EAI_AGAIN", "ENETUNREACH", "ECONNREFUSED"].includes(value?.code ?? "") || lower.includes("fetch failed")) return { kind: "TEMPORARY_OUTAGE", status, message };
   if (value?.code === "ETIMEDOUT" || value?.code === "ECONNRESET" || lower.includes("timeout")) return { kind: "NETWORK_TIMEOUT", status, retryAfterMs: retry, message };
   if (status !== undefined && status >= 500 || lower.includes("service unavailable") || lower.includes("temporarily unavailable")) return { kind: "TEMPORARY_OUTAGE", status, retryAfterMs: retry, message };
+  if (status === 400 && (lower.includes("response") || lower.includes("output") || lower.includes("validation") || lower.includes("invalid"))) return { kind: "INVALID_OUTPUT", status, message };
   if (lower.includes("json") || lower.includes("schema") || lower.includes("structured output")) return { kind: "INVALID_OUTPUT", status, message };
   return { kind: "PERMANENT_APPLICATION", status, message };
 }

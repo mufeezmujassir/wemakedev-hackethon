@@ -10,6 +10,18 @@
 
 ## Original verification · 21 December 2026
 
+## Private synthetic repair integration · 22 December 2026
+
+The separate private repository [promisegate-billing-demo](https://github.com/mufeezmujassir/promisegate-billing-demo) and private SonarCloud candidate project were created only for the authorized synthetic demonstration. MiniERP was not used as a repair target.
+
+- The valid invoice ticket reached CONFIRMED_BUG, reproduced the approved failing test, passed independent verification and received a PRE_REPAIR gate.
+- Tirion's free OpenRouter route was verified independently and edited the synthetic billing source in a sandbox smoke test. The reproduction and protected tests passed afterward.
+- The live end-to-end repair attempts were blocked by external free-provider limits. One attempt recorded TIRION_RATE_LIMIT after the PRE_REPAIR gate. A later attempt hit OpenRouter HTTP 429 during triage and ended after bounded deferrals. No candidate PR was created.
+- The invalid loyalty-discount ticket was classified FEATURE_NOT_AUTHORIZED and created no repair.
+- The scanner engine and JRE were downloaded and checksum-verified. The candidate scanner still stalled while downloading SonarCloud plugins in this environment, so no candidate Sonar result or draft repair PR is claimed.
+
+The complete operator procedure and paste-ready tickets are in [REPAIR_INTEGRATION_GUIDE.md](REPAIR_INTEGRATION_GUIDE.md).
+
 **Submission blocked.** Local prototype verified through feature rejection and checkpoint recovery. No Tirion repair, candidate analysis, remote branch, PR, deployment or six-hour run was produced. All three MiniERP benchmark defects and their assertions are unchanged.
 
 Baseline main at 34740fc8230cda2b2655a06e716f0fbda58505d0. Only main and origin/main were listed. Changes remain local. Scope included the root and worker instructions, README, available phase notes 02B through 06 and later status notes, source, tests, migrations, workflow and installed packages. No dedicated Phase 01 or 02A document appeared in docs. Earlier phase descriptions of missing MiniERP are obsolete.

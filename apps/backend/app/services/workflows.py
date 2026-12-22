@@ -225,7 +225,7 @@ def update_job(db, job_id, data, action):
                   "current_step": data.current_step, "checkpoint_reference": data.checkpoint_reference}
         event = "JOB_PROGRESS_UPDATED"
     elif action == "complete":
-        values = {"status": "COMPLETED", "completed_at": instant, "result_payload": data.result_payload,
+        values = {"status": "COMPLETED", "completed_at": instant, "error_code": None, "error_message": None, "result_payload": data.result_payload,
                   "omega_run_id": data.omega_run_id, "checkpoint_reference": data.checkpoint_reference}
         event = "JOB_COMPLETED"
     elif action == "defer":
@@ -250,7 +250,7 @@ def update_job(db, job_id, data, action):
     if result.rowcount != 1:
         db.rollback()
         raise DomainError("STALE_LEASE", "Current valid lease required", 409)
-    if action == "fail" and job.ticket.status in ("TRIAGING", "INVESTIGATING"):
+    if action == "fail" and job.ticket.status in ("TRIAGING", "INVESTIGATING", "REPAIRING", "VERIFYING"):
         job.ticket.status = "ESCALATED"
     if action in {"fail", "defer"}:
         runs = db.query(AgentRun).filter(
