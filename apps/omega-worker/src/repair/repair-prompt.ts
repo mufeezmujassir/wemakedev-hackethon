@@ -12,6 +12,7 @@ export function buildRepairPrompt(input: { project: string; ticket: string; requ
     `Repair strategy: ${input.strategy}`,
     `Protected paths: ${input.protectedPaths.join(", ")}`,
     `Required regression tests: ${input.tests.join(", ")}`,
+    "Use your built-in read and edit tools now. Make the smallest source edit. The supervisor will run all tests. Do not run shell commands, request network access or change Git state.",
     "Stop and report if the repair requires a path outside the authorization scope.",
   ].join("\n");
 }

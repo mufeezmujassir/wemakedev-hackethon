@@ -167,6 +167,9 @@ def test_submitted_tickets_route_to_selected_github_project(client, identities, 
     worker = {"X-Internal-Token": "test-only-worker-secret-32-characters-minimum"}
     pending = client.get("/api/v1/internal/jobs/pending?submitted_only=true", headers=worker)
     assert pending.json()["pagination"]["total"] == 2
+    for project, _, _ in routes:
+        result = client.get("/api/v1/internal/jobs/pending", params={"submitted_only": True, "project_id": project}, headers=worker)
+        assert [row["project_id"] for row in result.json()["data"]] == [project]
 
 
 def test_worker_lease_and_idempotency(client, db, identities):

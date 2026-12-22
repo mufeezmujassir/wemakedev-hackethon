@@ -68,7 +68,7 @@ export async function runApprovedTest(config: WorkerConfig, selector: string, si
   signal?.addEventListener("abort", () => controller.abort(), { once: true });
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: temporary, TMP: temporary,
-    PYTHONPATH: config.targetRepoPath, MINIERP_DATABASE_URL: `sqlite:///${db.replaceAll("\\", "/")}`,
+    PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: config.targetRepoPath, MINIERP_DATABASE_URL: `sqlite:///${db.replaceAll("\\", "/")}`,
     APP_ENV: "test", JWT_SECRET: "synthetic-test-only-key-not-a-production-secret",
     INTERNAL_API_TOKEN: "synthetic-test-only-worker-not-production",
   };

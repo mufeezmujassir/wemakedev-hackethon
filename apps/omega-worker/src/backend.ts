@@ -31,6 +31,7 @@ export class BackendClient {
   pending(signal?: AbortSignal): Promise<Job[]> {
     const query = new URLSearchParams();
     if (process.env.OMEGA_SUBMITTED_ONLY === "true") query.set("submitted_only", "true");
+    if (process.env.OMEGA_PROJECT_ID) query.set("project_id", id.parse(process.env.OMEGA_PROJECT_ID));
     if (process.env.OMEGA_JOB_ID) query.set("job_id", id.parse(process.env.OMEGA_JOB_ID));
     const path = "/internal/jobs/pending" + (query.size ? "?" + query.toString() : "");
     return this.request(path, "GET", undefined, signal).then(data =>
@@ -59,7 +60,7 @@ export class BackendClient {
   }
   defer(claim: Claim, code: string, scheduledAt: string) {
     return this.request(`/internal/jobs/${claim.id}/defer`, "POST", {
-      lease_token: claim.lease_token, error_code: code, error_message: "Provider capacity temporarily unavailable", scheduled_at: scheduledAt });
+      lease_token: claim.lease_token, error_code: code, error_message: code === "PUBLICATION_PENDING" ? "Draft publication pending confirmation" : "Provider capacity temporarily unavailable", scheduled_at: scheduledAt });
   }
   context(claim: Claim): Promise<any> {
     return this.request(`/internal/jobs/${claim.id}/context`, "GET", undefined, undefined, claim) as Promise<any>;
@@ -99,8 +100,8 @@ export class BackendClient {
   createRepair(claim: Claim, run: Run, gateId: string, repairScope: object) {
     return this.request(`/internal/investigations/${run.id}/repairs`, "POST", { pre_repair_gate_id: gateId, repair_scope: repairScope }, undefined, claim) as Promise<{ id: string; status: string }>;
   }
-  resumableRepairs(claim: Claim): Promise<Array<{ id: string; status: string; baseline_revision: string; pre_repair_gate_id: string; repair_scope: unknown }>> {
-    return this.request("/internal/repairs/resumable", "GET", undefined, undefined, claim) as Promise<Array<{ id: string; status: string; baseline_revision: string; pre_repair_gate_id: string; repair_scope: unknown }>>;
+  resumableRepairs(claim: Claim): Promise<Array<{ id: string; status: string; baseline_revision: string; candidate_revision?: string; pre_repair_gate_id: string; repair_scope: unknown }>> {
+    return this.request("/internal/repairs/resumable", "GET", undefined, undefined, claim) as Promise<Array<{ id: string; status: string; baseline_revision: string; candidate_revision?: string; pre_repair_gate_id: string; repair_scope: unknown }>>;
   }
   recordPullRequest(claim: Claim, repairId: string, result: { branch: string; candidate_revision: string; number: number; url: string }) {
     return this.request(`/internal/repairs/${repairId}/pull-request`, "POST", result, undefined, claim);

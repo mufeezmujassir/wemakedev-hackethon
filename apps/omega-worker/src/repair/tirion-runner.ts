@@ -11,8 +11,12 @@ export async function runTirion(config: WorkerConfig, workspace: string, prompt:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.repairTimeoutMs);
   signal.addEventListener("abort", () => controller.abort(), { once: true });
-  const args = ["--prompt", "-", "--format", "jsonl", "--access", "workspace", "--max-model-requests", "8", "--prompt-permission-mode", "fail-on-ask", "--timeout", String(Math.ceil(config.repairTimeoutMs / 1000)), "--ephemeral"];
-  const child = spawn(config.tirionExecutable, args, { cwd: workspace, shell: false, windowsHide: true, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }, signal: controller.signal });
+  const args = ["--no-subagents", "--no-memory-auto-save", "--shell-sandbox", "required", "--effort", "low", "--prompt", "-", "--format", "jsonl", "--access", "workspace", "--max-model-requests", "12", "--prompt-permission-mode", "fail-on-ask", "--timeout", String(Math.ceil(config.repairTimeoutMs / 1000)), "--ephemeral"];
+  if (process.env.TIRION_BUILD_PROVIDER_PROFILE && process.env.TIRION_BUILD_BASE_MODEL) {
+    args.push("--build-provider-profile", process.env.TIRION_BUILD_PROVIDER_PROFILE,
+      "--build-base-model", process.env.TIRION_BUILD_BASE_MODEL);
+  }
+  const child = spawn(config.tirionExecutable, args, { cwd: workspace, shell: false, windowsHide: true, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, LOCALAPPDATA: process.env.LOCALAPPDATA, APPDATA: process.env.APPDATA, TEMP: process.env.TEMP, TMP: process.env.TMP }, signal: controller.signal });
   child.stdin.on("error", () => controller.abort());
   child.stdin.end(prompt);
   let stdout = "", stderr = "";

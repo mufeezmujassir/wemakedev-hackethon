@@ -74,3 +74,40 @@ test("provider failure is bounded and terminal repair state prevents duplicate e
   const duplicate = await dispatchRepair({ ...input(config, repo, baseline, { id: "repair-provider", status: "FAILED" }) });
   expect(duplicate.status).toBe("FAILED");
 });
+
+test("the gate and PR see the tested commit while the registered branch stays unchanged", async () => {
+  const { root, repo, baseline } = await setup();
+  const config = { ...loadConfig(env), workspaceRoot: root, allowAutonomousPrCreation: true };
+  let candidate = "";
+  const testInput = input(config, repo, baseline);
+  testInput.backend.evaluateCandidate = async (_claim: unknown, _run: unknown, _id: string, data: any) => {
+    candidate = data.candidate_revision;
+    expect(candidate).not.toBe(baseline);
+    expect(execFileSync("git", ["-C", repo, "show", candidate + ":app/invoice.py"], { encoding: "utf8" }).trim()).toBe("total = 9600");
+    return { decision: "PASSED" };
+  };
+  const result = await dispatchRepair({ ...testInput, executor: deterministicExecutor(async workspace =>
+    writeFile(join(workspace.path, "app", "invoice.py"), "total = 9600\n")),
+    pullRequest: async ({ candidateRevision }) => {
+      expect(candidateRevision).toBe(candidate);
+      return { number: 1, url: "https://example.invalid/1" };
+    } });
+  expect(result.status).toBe("READY_FOR_PR");
+  expect(execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()).toBe(baseline);
+});
+
+test("reject edits after tests before any publication", async () => {
+  const { root, repo, baseline } = await setup();
+  const config = { ...loadConfig(env), workspaceRoot: root, allowAutonomousPrCreation: true };
+  const testInput = input(config, repo, baseline);
+  let published = false;
+  await expect(dispatchRepair({ ...testInput, executor: deterministicExecutor(async workspace =>
+    writeFile(join(workspace.path, "app", "invoice.py"), "total = 9600\n")),
+    sonar: async workspace => {
+      await writeFile(join(workspace.path, "app", "invoice.py"), "total = 0\n");
+      return "PASSED";
+    },
+    pullRequest: async () => { published = true; throw new Error("Unexpected publication"); },
+  })).rejects.toThrow("Candidate changed");
+  expect(published).toBe(false);
+});

@@ -60,7 +60,8 @@ def candidate(repair_id: UUID, data: CandidateEvaluation, auth: RunCreate = Depe
 @internal_repair.get("/resumable")
 def resumable(auth: RunCreate = Depends(identity), db: Session = Depends(get_db)):
     rows = db.scalars(select(RepairRun).join(AgentJob, RepairRun.job_id == AgentJob.id).where(
-        RepairRun.status.in_(("AUTHORIZED", "PREPARING_WORKSPACE", "REPAIRING", "TESTING", "QUALITY_CHECK", "GATE_EVALUATION")),
+        (RepairRun.status.in_(("AUTHORIZED", "PREPARING_WORKSPACE", "REPAIRING", "TESTING", "QUALITY_CHECK", "GATE_EVALUATION"))
+         | ((RepairRun.status == "READY_FOR_PR") & (RepairRun.final_outcome == "CANDIDATE_PASSED"))),
         AgentJob.worker_id == auth.worker_id, AgentJob.lease_token == auth.lease_token,
         AgentJob.status.in_(("CLAIMED", "RUNNING")),
     ).order_by(RepairRun.created_at)).all()
