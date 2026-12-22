@@ -4,7 +4,7 @@
 
 ## Current implementation status
 
-Start with the [Windows run guide](docs/FINAL_RUN_GUIDE.md) and [verification matrix](docs/FINAL_VERIFICATION_REPORT.md). A synthetic feature ticket resumed through Omega and was rejected by policy. The three intentional MiniERP defects are preserved. Administrators can register multiple projects and approve profiles for managed checkouts. Live Tirion repair, candidate quality verification, publication and a qualifying overnight run remain outstanding. The last checked main quality gate failed.
+Start with the [Windows run guide](docs/FINAL_RUN_GUIDE.md) and [verification matrix](docs/FINAL_VERIFICATION_REPORT.md). Run `scripts/demo.py --watch` with the guide’s setup to investigate new synthetic tickets using the free OpenRouter model. A browser-submitted invoice ticket reproduced the incorrect total and passed independent verification and the pre-repair Customer Promise Gate. No repair ran. A synthetic feature ticket resumed through Omega and was rejected by policy. The three intentional MiniERP defects are preserved. Administrators can register multiple projects and approve profiles for managed checkouts. Live Tirion repair, candidate quality verification, publication and a qualifying overnight run remain outstanding. The last checked main quality gate failed.
 
 See the [submission draft](docs/HACKATHON_SUBMISSION.md), [recording plan](docs/DEMO_RECORDING_GUIDE.md), [commercial assessment](docs/COMMERCIAL_READINESS.md) and [remaining checks](docs/FINAL_CHECKLIST.md).
 

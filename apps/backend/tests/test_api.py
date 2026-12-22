@@ -134,6 +134,41 @@ def test_project_customer_isolation_and_registration(client, identities):
     assert invalid.status_code == 422
 
 
+def test_submitted_tickets_route_to_selected_github_project(client, identities, db):
+    tenant, _, customer, other, _, admin = identities
+    auth = headers(admin)
+    org = client.post("/api/v1/organizations", json={"name": "Apps", "slug": "apps"}, headers=auth).json()["data"]["id"]
+    routes = []
+    for name in ("billing", "orders"):
+        project = client.post(f"/api/v1/organizations/{org}/projects", json={
+            "organization_id": org, "project_code": name.upper(), "name": name, "execution_policy": "BUG_FIX_ONLY"
+        }, headers=auth).json()["data"]["id"]
+        base = f"/api/v1/organizations/projects/{project}"
+        assert client.post(f"{base}/customers", json={"customer_tenant_id": str(tenant.id)}, headers=auth).status_code == 201
+        workspace = f"worktrees/{name}"
+        repo = client.post(f"{base}/repositories", json={
+            "repository_name": name, "provider": "GITHUB", "workspace_reference": workspace,
+            "repository_url": f"https://github.com/example/{name}",
+        }, headers=auth).json()["data"]["id"]
+        profile = client.post(f"{base}/execution-profiles", json={
+            "repository_id": repo, "runner_type": "PYTEST", "executable_reference": ".venv/Scripts/python.exe",
+            "working_directory": workspace, "approved_command_templates": ["pytest {selector} -q --maxfail=1"],
+            "approved_test_roots": ["tests"], "allowed_source_roots": ["src"], "protected_paths": ["tests"],
+        }, headers=auth).json()["data"]["id"]
+        routes.append((project, repo, profile))
+
+    assert ticket(client, customer).status_code == 400
+    for project, repo, profile in routes:
+        assert ticket(client, other, project_id=project).status_code == 403
+        submitted = ticket(client, customer, project_id=project)
+        assert submitted.status_code == 201, submitted.text
+        job = db.scalar(select(AgentJob).where(AgentJob.ticket_id == UUID(submitted.json()["data"]["id"])))
+        assert (job.project_id, job.repository_id, job.execution_profile_id) == (UUID(project), UUID(repo), UUID(profile))
+    worker = {"X-Internal-Token": "test-only-worker-secret-32-characters-minimum"}
+    pending = client.get("/api/v1/internal/jobs/pending?submitted_only=true", headers=worker)
+    assert pending.json()["pagination"]["total"] == 2
+
+
 def test_worker_lease_and_idempotency(client, db, identities):
     _, _, customer, _, _, _ = identities
     ticket_id = ticket(client, customer).json()["data"]["id"]

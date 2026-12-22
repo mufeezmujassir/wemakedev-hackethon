@@ -37,7 +37,7 @@ const baseEnv = {
 };
 
 test("configuration is root-relative and rejects missing secrets/models", () => {
-  expect(projectRoot.toLowerCase()).toContain("promisegate-ai");
+  expect(join(projectRoot, "apps", "omega-worker", "tests")).toBe(import.meta.dirname);
   expect(loadConfig(baseEnv).targetRepoPath).toBe(join(projectRoot, "examples/MiniERP"));
   expect(loadConfig({ ...baseEnv, BACKEND_URL: "http://127.0.0.1:8000", MODEL_PROVIDER: "openai", MODEL_NAME: "test-model", MODEL_API_KEY: "alias-key", BACKEND_BASE_URL: undefined, OMEGA_MODEL_API_KEY: undefined, LLM_PROVIDER: undefined, LLM_MODEL: undefined }).backendBaseUrl).toBe("http://127.0.0.1:8000");
   expect(() => loadConfig({ OMEGA_MODEL: "echo:test" })).toThrow();
