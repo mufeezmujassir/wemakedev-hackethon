@@ -3,7 +3,7 @@
 [Draft PR #1](https://github.com/mufeezmujassir/wemakedev-hackethon/pull/1) contains the audit and integration changes. The original audit below records the earlier baseline.
 
 - Chrome submitted “Invoice quantity mismatch” through MiniERP support. The watcher selected the new ticket and skipped seed jobs. Omega recorded a failing invoice reproduction and a reference to `app/services/invoices.py`. The expected total was 9600 and the displayed total was 3700.
-- Independent verification and the pre-repair gate passed. The database recorded COMPLETED, CONFIRMED_BUG and REPRODUCED with no repairs. The worker subsequently attempted a lease-protected read after completing the job. The read now precedes lease release.
+- Independent verification and the pre-repair gate passed. The database recorded COMPLETED, CONFIRMED_BUG and REPRODUCED with no repairs. The worker subsequently attempted a lease-protected read after completing the job. The read now precedes lease release. A second browser submission confirmed HTTP 200 for both the final read and completion. The worker recorded JOB_COMPLETED and the gate again passed with zero repair runs.
 - Earlier free-model runs disagreed about reproduction or produced invalid output. Evidence reconciliation and retries are bounded. Check the recorded decision on each run.
 - Local tests passed for 29 backend cases and 28 worker cases, including synthetic routing across two registered GitHub projects and origin, branch and checkout checks. No private organization code was submitted to the model.
 - The three intentional defects remain. Tirion repair, candidate gates, a repair PR and a six-hour unattended run remain unverified.
