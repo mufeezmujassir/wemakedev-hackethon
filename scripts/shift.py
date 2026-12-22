@@ -42,7 +42,7 @@ def report(folder):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
-    parser.add_argument("mode", choices=["report", "night", "job"])
+    parser.add_argument("mode", choices=["report", "night", "job", "watch"])
     parser.add_argument("--id", type=UUID)
     args = parser.parse_args()
     folder = args.folder.resolve()
@@ -64,12 +64,13 @@ def main():
         pending = {UUID(row["id"]) for row in response.json()["data"]}
     with sqlite3.connect((folder / "pg.db").as_uri() + "?mode=ro", uri=True) as db:
         known = {UUID(row[0]) for row in db.execute("select id from agent_jobs")}
-    if not pending or not pending <= known or (args.id and args.id not in pending):
+    if (not pending and args.mode != "watch") or not pending <= known or (args.id and args.id not in pending):
         parser.error("No matching pending work. Check session, job ID and lease expiry")
     worker = folder.name
     env = dict(os.environ, BACKEND_BASE_URL=base, OMEGA_WORKER_ID=worker,
                OMEGA_MODEL="openrouter:openrouter/free", OMEGA_SQLITE_PATH=str(folder / "journal.sqlite"),
                ALLOW_ISOLATED_REPAIR="false", ALLOW_AUTONOMOUS_PR_CREATION="false",
+               OMEGA_SUBMITTED_ONLY="true" if args.mode == "watch" else "false",
                OMEGA_JOB_ID=str(args.id) if args.id else "", OMEGA_HEARTBEAT_INTERVAL_MS="15000")
     start = time.monotonic()
     process = subprocess.Popen(["node", "--import", "tsx", "src/index.ts"], cwd=ROOT / "apps/omega-worker", env=env)
@@ -86,7 +87,7 @@ def main():
         next_sample = 60
         while process.poll() is None and not stop.exists() and not (folder / "stop").exists():
             elapsed = time.monotonic() - start
-            if elapsed >= 21600:
+            if args.mode != "watch" and elapsed >= 21600:
                 break
             if elapsed >= next_sample:
                 stamp("alive")

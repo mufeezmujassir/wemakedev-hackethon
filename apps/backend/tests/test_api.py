@@ -140,6 +140,10 @@ def test_worker_lease_and_idempotency(client, db, identities):
     job = db.scalar(select(AgentJob).where(AgentJob.ticket_id == UUID(ticket_id)))
     worker = {"X-Internal-Token": "test-only-worker-secret-32-characters-minimum"}
     assert client.get("/api/v1/internal/jobs/pending", headers=worker).json()["pagination"]["total"] == 1
+    pending = "/api/v1/internal/jobs/pending"
+    assert client.get(pending, params={"job_id": str(job.id)}, headers=worker).json()["pagination"]["total"] == 1
+    assert client.get(pending, params={"job_id": str(UUID(int=0))}, headers=worker).json()["pagination"]["total"] == 0
+    assert client.get(pending, params={"submitted_only": True}, headers=worker).json()["pagination"]["total"] == 0
     claim = client.post(f"/api/v1/internal/jobs/{job.id}/claim", json={"worker_id": "w1"}, headers=worker)
     assert claim.status_code == 200, claim.text
     lease = claim.json()["data"]["lease_token"]

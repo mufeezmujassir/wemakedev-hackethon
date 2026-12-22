@@ -29,7 +29,11 @@ export class BackendClient {
   }
 
   pending(signal?: AbortSignal): Promise<Job[]> {
-    return this.request("/internal/jobs/pending", "GET", undefined, signal).then(data =>
+    const query = new URLSearchParams();
+    if (process.env.OMEGA_SUBMITTED_ONLY === "true") query.set("submitted_only", "true");
+    if (process.env.OMEGA_JOB_ID) query.set("job_id", id.parse(process.env.OMEGA_JOB_ID));
+    const path = "/internal/jobs/pending" + (query.size ? "?" + query.toString() : "");
+    return this.request(path, "GET", undefined, signal).then(data =>
       z.object({ data: z.array(jobSchema) }).parse({ data }).data);
   }
   claim(job: Job, signal?: AbortSignal): Promise<Claim> {

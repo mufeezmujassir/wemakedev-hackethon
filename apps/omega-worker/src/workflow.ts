@@ -158,7 +158,6 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
     const triage = "triage" in details ? details.triage as { clarification_questions?: string[] } : undefined;
     await backend.patchRun(claim, run, { status: "COMPLETED", current_stage: "FINISHED",
       result: { outcome, ...details, clarification_question: outcome === "AWAITING_CLARIFICATION" ? triage?.clarification_questions?.[0] : undefined } });
-    await backend.complete(claim, { agent_run_id: run.id, outcome });
     return { outcome };
   });
   const flow = entrypoint({ name: "promisegate-investigation-v1", journal, stateJournal: journal }, async () => {
@@ -217,12 +216,14 @@ export async function executeInvestigation(config: WorkerConfig, backend: Backen
       } else {
         outcome = gate.decision === "PASSED" ? "REPAIR_AUTHORIZED" : "REPAIR_BLOCKED";
       }
-      await backend.complete(claim, { agent_run_id: run.id, outcome, gate_id: gate.id, repair_id: repair?.id });
-      return { outcome };
+      return { outcome, gate_id: gate.id, repair_id: repair?.id };
     }
     return finalizeTask(outcome, { triage, investigation, verification, gate, repair, evidence_ids: [...observed] });
   });
   await backend.patchRun(claim, run, { status: "RUNNING", current_stage: "CONTEXT_LOADING" });
-  await flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });
-  return backend.latestRun(claim);
+  const result = await flow.invoke(null, { threadId: run.id, signal, orgId: claim.ticket_id, workspaceId: run.id });
+  // Completing the job revokes the lease required to read its final run.
+  const finished = await backend.latestRun(claim);
+  await backend.complete(claim, { agent_run_id: run.id, ...result });
+  return finished;
 }

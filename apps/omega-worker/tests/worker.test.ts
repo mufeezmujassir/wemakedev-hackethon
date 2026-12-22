@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SqliteOmegaDurableTaskJournalStore, entrypoint, task } from "@future-agi/omega-core";
 import { afterEach, expect, test, vi } from "vitest";
+import { reproductionSelector } from "../src/workflow.js";
 import { BackendClient } from "../src/backend.js";
 import { loadConfig, projectRoot } from "../src/config.js";
 import { assertContained, readSource, runApprovedTest, safePath } from "../src/safety.js";
@@ -11,6 +12,14 @@ import { resolveProjectRuntime } from "../src/runtime.js";
 import { boundedBackoffMs, classifyProviderError, retryAfterMs, withinTokenBudget } from "../src/provider-resilience.js";
 import { validateDiff, safeCandidatePath } from "../src/repair/diff-validator.js";
 import { routeTriage, triageSchema, validateEvidence } from "../src/schemas.js";
+
+test("only select an unambiguous registered reproduction for a submitted ticket", () => {
+  const invoice = "tests/reproduction/test_invoice.py";
+  const tests = [invoice, "tests/reproduction/test_stock.py", "tests/protected/test_invoice.py"];
+  expect(reproductionSelector(tests, "Invoices", "Incorrect total")).toBe(invoice);
+  expect(reproductionSelector(tests, "Invoices", "Stock issue")).toBeUndefined();
+  expect(reproductionSelector(tests, "", "../other.py")).toBeUndefined();
+});
 
 const temp: string[] = [];
 afterEach(async () => { for (const path of temp.splice(0)) await rm(path, { recursive: true, force: true }); });

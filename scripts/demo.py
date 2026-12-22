@@ -1,4 +1,5 @@
-"""Launch only local synthetic services, never the historical database or the worker."""
+"""Launch isolated synthetic services and optionally a read-only investigation worker."""
+import argparse
 import os
 import secrets
 import socket
@@ -18,6 +19,9 @@ PY = sys.executable
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--watch", action="store_true", help="Investigate new synthetic tickets via free OpenRouter")
+    args = parser.parse_args()
     for port in (18000, 18001, 15173, 15174):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", port))
@@ -36,12 +40,13 @@ def main():
     erp = dict(base, PROMISEGATE_BASE_URL="http://127.0.0.1:18000", MINIERP_ALLOWED_ORIGINS="http://127.0.0.1:15174", MINIERP_DATABASE_URL="sqlite:///" + (folder / "erp.sqlite").as_posix(),
                MINIERP_JWT_SECRET=secrets.token_hex(32))
     children = []
+    watcher = None
     def start(args, directory, env):
         children.append(subprocess.Popen(args, cwd=directory, env=env))
     try:
         for directory, env in [(PG, pg), (ERP, erp)]:
-            for args in (["alembic", "upgrade", "head"], ["app.seed"], ["app.seed"]):
-                subprocess.run([PY, "-m", *args], cwd=directory, env=env, check=True)
+            for command in (["alembic", "upgrade", "head"], ["app.seed"], ["app.seed"]):
+                subprocess.run([PY, "-m", *command], cwd=directory, env=env, check=True)
         with sqlite3.connect(folder / "pg.db") as db:
             tenant = db.execute("select id from tenants where slug='retail-a'").fetchone()[0]
             project = db.execute("select id from projects where project_code='MINIERP'").fetchone()[0]
@@ -65,11 +70,18 @@ def main():
         for directory, port in [(ROOT / "apps/frontend", "15173"), (ERP / "frontend", "15174")]:
             start(["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1",
                    "--strictPort", "--port", port], directory, dict(base, VITE_API_BASE_URL="http://127.0.0.1:18000/api/v1", VITE_MINIERP_API_BASE_URL="http://127.0.0.1:18001"))
+        if args.watch:
+            watcher = subprocess.Popen([PY, "scripts/shift.py", str(folder), "watch"], cwd=ROOT)
         while all(child.poll() is None for child in children) and not (folder / "stop").exists():
+            if watcher and watcher.poll() is not None:
+                raise RuntimeError("Ticket watcher exited. Check worker configuration.")
             time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:
+        if watcher and watcher.poll() is None:
+            (folder / "stop-worker").touch()
+            watcher.wait(timeout=15)
         for child in children:
             if child.poll() is None:
                 child.terminate()

@@ -24,12 +24,16 @@ router = APIRouter(prefix="/internal/jobs", tags=["internal"], dependencies=[Dep
 
 
 @router.get("/pending")
-def pending(p: tuple = Depends(page_params), db: Session = Depends(get_db)):
+def pending(submitted_only: bool = False, job_id: UUID | None = None, p: tuple = Depends(page_params), db: Session = Depends(get_db)):
     instant = now()
     stmt = select(AgentJob).where(AgentJob.attempt_count < AgentJob.max_attempts,
         or_(AgentJob.status.in_(["PENDING", "RETRY_PENDING"]),
             (AgentJob.status.in_(["CLAIMED", "RUNNING"])) & (AgentJob.lease_expires_at < instant)),
         AgentJob.scheduled_at <= instant).order_by(AgentJob.priority.desc(), AgentJob.scheduled_at)
+    if submitted_only:
+        stmt = stmt.where(AgentJob.idempotency_key.startswith("ticket:"), AgentJob.project_id.is_not(None))
+    if job_id is not None:
+        stmt = stmt.where(AgentJob.id == job_id)
     return listing(db, stmt, AgentJob, *p)
 
 

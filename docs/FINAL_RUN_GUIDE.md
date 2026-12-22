@@ -28,6 +28,8 @@ $env:PROMISEGATE_SEED_PASSWORD = Read-Host 'Choose a disposable administrator pa
 .\.venv\Scripts\python.exe scripts/demo.py
 ~~~
 
+For automatic investigation, append `--watch` to the demo command. Use only synthetic tickets and approved demo sources with the free OpenRouter model. This mode skips seeded jobs and disables repairs and PR creation. Do not start a second shift in the same session. For an invoice example select Invoices, title it “Invoice quantity mismatch” and enter “Two units at 1500 and three at 2200 should total 9600. Invoice displays 3700.” Check the investigation evidence and gate in the dashboard. A passed gate records eligibility only. Reloading the dashboard requires sign-in again.
+
 Keep this terminal open. Copy the first line, a new artifacts\demo-... directory. The launcher runs Alembic once and seeds twice for each fresh database (one migration pass and two seed passes), logs in a synthetic customer on the server and maps RETAIL_A. The short-lived support token expires after about 15 minutes. Submit tickets early. Restarting creates a fresh session. Keep the old folder for evidence. If ports are busy, stop only your own previous demo.
 
 | Component and working directory | Child command launched with the script's environment | Ready signal and URL |
