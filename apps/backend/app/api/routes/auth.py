@@ -9,7 +9,12 @@ from app.api.common import ok
 from app.api.dependencies import current_user
 from app.core.database import get_db
 from app.core.exceptions import DomainError
-from app.core.security import create_access_token, create_refresh_token, decode_refresh_token, verify_password
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_refresh_token,
+    verify_password,
+)
 from app.models import Tenant, User
 from app.schemas.requests import Login
 from app.services.workflows import audit

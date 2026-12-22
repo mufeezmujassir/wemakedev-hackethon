@@ -30,10 +30,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: apps/backend/requirements.txt
+          cache-dependency-path: apps/backend/requirements-ci.lock
 
       - name: Install backend requirements
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install --require-hashes --only-binary :all: -r requirements-ci.lock
 
       - name: Create isolated SQLite database
         shell: bash
@@ -108,11 +108,11 @@ jobs:
 
       - name: Install Omega worker dependencies
         working-directory: apps/omega-worker
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Install MiniERP frontend dependencies
         working-directory: examples/MiniERP/frontend
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Typecheck MiniERP frontend
         working-directory: examples/MiniERP/frontend
@@ -141,14 +141,14 @@ jobs:
           java-version: "17"
 
       - name: SonarQube Cloud scan
-        uses: SonarSource/sonarqube-scan-action@v5.2.0
+        uses: SonarSource/sonarqube-scan-action@2500896589ef8f7247069a56136f8dc177c27ccf # v5.2.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           projectBaseDir: .
 
       - name: SonarQube quality gate
-        uses: SonarSource/sonarqube-quality-gate-action@v1.2.0
+        uses: SonarSource/sonarqube-quality-gate-action@cf038b0e0cdecfa9e56c198bbb7d21d751d62c3b # v1.2.0
         timeout-minutes: 5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

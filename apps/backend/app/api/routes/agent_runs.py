@@ -26,7 +26,7 @@ from app.schemas.agent_runs import (
     StepPatch,
 )
 from app.services import agent_runs as service
-from app.services.commercial import project_access
+from app.services.commercial import project_access, visible_project_scope
 from app.services.workflows import audit, now
 
 internal = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(worker)])
@@ -95,9 +95,16 @@ def list_worker_evidence(run_id: UUID, identity: RunCreate = Depends(read_identi
                    .order_by(InvestigationEvidence.created_at, InvestigationEvidence.id), InvestigationEvidence, *p)
 
 
+def review_record(db, model, identity, user):
+    row = required(db, model, identity)
+    if row.project_id:
+        project_access(db, row.project_id, user)
+    return row
+
+
 @review.get("")
-def runs(p: tuple = Depends(page_params), db: Session = Depends(get_db)):
-    return listing(db, select(AgentRun).order_by(AgentRun.created_at.desc()), AgentRun, *p)
+def runs(user: User = Depends(current_user), p: tuple = Depends(page_params), db: Session = Depends(get_db)):
+    return listing(db, select(AgentRun).where(visible_project_scope(AgentRun.project_id, user)).order_by(AgentRun.created_at.desc()), AgentRun, *p)
 
 
 @review.post("/jobs/{job_id}/retry")
@@ -116,26 +123,26 @@ def retry_failed_job(job_id: UUID, user: User = Depends(current_user), db: Sessi
 
 
 @review.get("/{run_id}")
-def run(run_id: UUID, db: Session = Depends(get_db)):
-    return ok(required(db, AgentRun, run_id))
+def run(run_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return ok(review_record(db, AgentRun, run_id, user))
 
 
 @review.get("/{run_id}/steps")
-def steps(run_id: UUID, p: tuple = Depends(page_params), db: Session = Depends(get_db)):
-    required(db, AgentRun, run_id)
+def steps(run_id: UUID, user: User = Depends(current_user), p: tuple = Depends(page_params), db: Session = Depends(get_db)):
+    review_record(db, AgentRun, run_id, user)
     return listing(db, select(AgentExecutionStep).where(AgentExecutionStep.run_id == run_id)
                    .order_by(AgentExecutionStep.sequence_number, AgentExecutionStep.attempt_number), AgentExecutionStep, *p)
 
 
 @review.get("/{run_id}/evidence")
-def evidence(run_id: UUID, p: tuple = Depends(page_params), db: Session = Depends(get_db)):
-    required(db, AgentRun, run_id)
+def evidence(run_id: UUID, user: User = Depends(current_user), p: tuple = Depends(page_params), db: Session = Depends(get_db)):
+    review_record(db, AgentRun, run_id, user)
     return listing(db, select(InvestigationEvidence).where(InvestigationEvidence.run_id == run_id)
                    .order_by(InvestigationEvidence.created_at, InvestigationEvidence.id), InvestigationEvidence, *p)
 
 
 @ticket_review.get("/{ticket_id}/agent-runs")
-def ticket_runs(ticket_id: UUID, p: tuple = Depends(page_params), db: Session = Depends(get_db)):
-    required(db, Ticket, ticket_id)
+def ticket_runs(ticket_id: UUID, user: User = Depends(current_user), p: tuple = Depends(page_params), db: Session = Depends(get_db)):
+    review_record(db, Ticket, ticket_id, user)
     return listing(db, select(AgentRun).join(AgentJob).where(AgentJob.ticket_id == ticket_id)
                    .order_by(AgentRun.created_at.desc()), AgentRun, *p)

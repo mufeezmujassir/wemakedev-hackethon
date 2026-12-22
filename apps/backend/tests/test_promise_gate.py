@@ -14,7 +14,11 @@ from app.models import (
     Ticket,
     User,
 )
-from app.services.promise_gate import authorize_repair, evaluate_candidate, snapshot_hash
+from app.services.promise_gate import (
+    authorize_repair,
+    evaluate_candidate,
+    snapshot_hash,
+)
 
 
 def gate_fixture(db, *, classification="SUSPECTED_BUG", verified=True):
@@ -96,3 +100,24 @@ def test_protected_artifact_tampering_is_rejected(db):
     candidate = evaluate_candidate(db, pre.id, {"candidate_reference": "synthetic-candidate", "candidate_revision": "candidate-3", "candidate_source_tree_hash": "f" * 64, "modified_paths": ["tests/test_orders.py"], "protected_path_hashes": {}, "target_test": {"exit_code": 0, "timed_out": False, "infrastructure_failure": False}, "protected_tests": {"protected": {"exit_code": 0}}, "sonarqube_status": "PASSED", "sonarqube_source_identity": "f" * 64})
     assert candidate.decision == "REJECTED"
     assert "PROTECTED_ARTIFACT_MODIFIED" in candidate.blocking_reasons
+
+
+def test_scope_is_bound_to_project_and_authorization(db):
+    import pytest
+
+    from app.core.exceptions import DomainError
+    from app.services.repairs import create_repair
+
+    run, requirement = gate_fixture(db)
+    original = scope(requirement)
+    for path in ["tests/test_orders.py", "app/../tests/x.py", "D:/other/x.py", "app\\..\\x.py"]:
+        gate = authorize_repair(db, run.id, dict(original, source_paths=[path]))
+        assert gate.decision == "BLOCKED"
+    mixed = dict(original, requirement_ids=[str(requirement.id), str(uuid4())])
+    assert "REQUIREMENT_NOT_DEFINED" in authorize_repair(db, run.id, mixed).blocking_reasons
+    gate = authorize_repair(db, run.id, original)
+    assert gate.decision == "PASSED"
+    with pytest.raises(DomainError):
+        create_repair(db, run.id, gate.id, dict(original, source_paths=["app/other.py"]))
+    first = create_repair(db, run.id, gate.id, original)
+    assert create_repair(db, run.id, gate.id, original).id == first.id

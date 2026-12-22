@@ -31,6 +31,9 @@ def context(db: Session, job):
             (Requirement.scope.in_(["CUSTOMER", "TENANT"])) & (Requirement.tenant_id == ticket.tenant_id),
             (Requirement.scope == "GLOBAL") & Requirement.tenant_id.is_(None),
         )
+        applicable = applicable & or_(Requirement.project_id.is_(None), Requirement.project_id == project.id) & or_(
+            Requirement.organization_id.is_(None), Requirement.organization_id == project.organization_id
+        )
     else:
         applicable = or_(Requirement.tenant_id == ticket.tenant_id, (Requirement.scope == "GLOBAL") & Requirement.tenant_id.is_(None))
     requirements = db.scalars(select(Requirement).where(Requirement.status == "ACTIVE", applicable).order_by(Requirement.requirement_key)).all() if tenant and tenant.status == "ACTIVE" else []
@@ -44,7 +47,7 @@ def context(db: Session, job):
         "job": {"id": str(job.id), "job_type": job.job_type, "attempt_count": job.attempt_count, "organization_id": str(job.organization_id) if job.organization_id else None, "project_id": str(job.project_id) if job.project_id else None, "repository_id": str(job.repository_id) if job.repository_id else None, "execution_profile_id": str(job.execution_profile_id) if job.execution_profile_id else None},
         "organization": {"id": str(organization.id), "name": organization.name, "slug": organization.slug} if organization else None,
         "project": {"id": str(project.id), "project_code": project.project_code, "name": project.name, "execution_policy": project.execution_policy, "default_branch": project.default_branch} if project else None,
-        "repository": {"id": str(repository.id), "repository_name": repository.repository_name, "provider": repository.provider, "workspace_reference": repository.workspace_reference, "default_branch": repository.default_branch, "technology_stack": repository.technology_stack, "status": repository.status} if repository else None,
+        "repository": {"id": str(repository.id), "repository_name": repository.repository_name, "repository_url": repository.repository_url if repository.provider == "GITHUB" else None, "provider": repository.provider, "workspace_reference": repository.workspace_reference, "default_branch": repository.default_branch, "technology_stack": repository.technology_stack, "status": repository.status} if repository else None,
         "execution_profile": {"id": str(profile.id), "profile_version": profile.profile_version, "runner_type": profile.runner_type, "executable_reference": profile.executable_reference, "working_directory": profile.working_directory, "approved_command_templates": profile.approved_command_templates, "approved_test_roots": profile.approved_test_roots, "allowed_source_roots": profile.allowed_source_roots, "protected_paths": profile.protected_paths, "timeout_seconds": profile.timeout_seconds, "output_limit_bytes": profile.output_limit_bytes, "status": profile.status} if profile else None,
         "ticket": {key: serialize(ticket)[key] for key in (
             "id", "ticket_number", "tenant_id", "title", "description", "affected_module",

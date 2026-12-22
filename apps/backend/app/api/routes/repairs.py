@@ -1,19 +1,26 @@
 from uuid import UUID
+
 from fastapi import APIRouter, Depends, Header
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.api.common import listing, ok
+
+from app.api.common import ok
 from app.api.dependencies import current_user, staff, worker
 from app.core.database import get_db
 from app.core.exceptions import DomainError
 from app.models import AgentJob, AgentRun, RepairRun, User
 from app.schemas.agent_runs import RunCreate
-from app.schemas.repairs import PullRequestResult, RepairAttemptEvent, RepairCreate
 from app.schemas.promise_gates import CandidateEvaluation
+from app.schemas.repairs import PullRequestResult, RepairAttemptEvent, RepairCreate
 from app.services import agent_runs
 from app.services.commercial import project_access
-from app.services.repairs import create_repair, finalize_repair, record_attempt, record_pull_request
 from app.services.promise_gate import evaluate_candidate
+from app.services.repairs import (
+    create_repair,
+    finalize_repair,
+    record_attempt,
+    record_pull_request,
+)
 
 internal = APIRouter(prefix="/internal/investigations", tags=["repairs"], dependencies=[Depends(worker)])
 review = APIRouter(prefix="/repair-runs", tags=["repairs"], dependencies=[Depends(staff)])

@@ -4,7 +4,9 @@
 
 ## Current implementation status
 
-The backend, Phase 06 commercial frontend, and Omega worker validation surface are implemented. Local validation covers the backend API, authenticated dashboard, leased worker loop, deterministic repair fixtures, MiniERP, and Node Billing benchmark. Genuine provider-backed repair, live SonarQube/GitHub evidence, overnight scheduling, and production deployment remain unverified or pending. Phase 07 is not present in this tree; see the evidence-based [Phase 08 report](docs/PHASE_08.md) and [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
+Start with the [Windows run guide](docs/FINAL_RUN_GUIDE.md) and [verification matrix](docs/FINAL_VERIFICATION_REPORT.md). A synthetic feature ticket resumed through Omega and was rejected by policy. The three intentional MiniERP defects are preserved. Administrators can register multiple projects and approve profiles for managed checkouts. Live Tirion repair, candidate quality verification, publication and a qualifying overnight run remain outstanding. The last checked main quality gate failed.
+
+See the [submission draft](docs/HACKATHON_SUBMISSION.md), [recording plan](docs/DEMO_RECORDING_GUIDE.md), [commercial assessment](docs/COMMERCIAL_READINESS.md) and [remaining checks](docs/FINAL_CHECKLIST.md).
 
 ## Repository layout
 

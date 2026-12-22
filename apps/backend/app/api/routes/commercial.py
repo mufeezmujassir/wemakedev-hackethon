@@ -114,7 +114,13 @@ def list_project_members(project_id: UUID, p: tuple = Depends(page_params), user
 @router.get("/projects/{project_id}/customers")
 def list_project_customers(project_id: UUID, p: tuple = Depends(page_params), user: User = Depends(current_user), db: Session = Depends(get_db)):
     project_access(db, project_id, user)
-    return listing(db, select(ProjectCustomer).where(ProjectCustomer.project_id == project_id).order_by(ProjectCustomer.created_at.desc()), ProjectCustomer, *p)
+    stmt = select(ProjectCustomer).where(ProjectCustomer.project_id == project_id)
+    if user.role == "CUSTOMER":
+        stmt = stmt.where(ProjectCustomer.customer_tenant_id == user.tenant_id)
+    result = listing(db, stmt.order_by(ProjectCustomer.created_at.desc()), ProjectCustomer, *p)
+    for row in result["data"]:
+        row["customer_name"] = db.get(Tenant, UUID(row["customer_tenant_id"])).name
+    return result
 
 
 @router.post("/projects/{project_id}/customers", status_code=201)
@@ -141,7 +147,8 @@ def add_project_member(project_id: UUID, data: MembershipCreate, user: User = De
 
 @router.post("/projects/{project_id}/repositories", status_code=201)
 def register_repository(project_id: UUID, data: RepositoryCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    project_access(db, project_id, user, write=True)
+    project = project_access(db, project_id, user, write=True)
+    organization_member(db, project.organization_id, user, {"ORGANIZATION_ADMIN"})
     repository = ProjectRepository(project_id=project_id, **data.model_dump())
     db.add(repository)
     db.commit()
@@ -151,7 +158,8 @@ def register_repository(project_id: UUID, data: RepositoryCreate, user: User = D
 
 @router.post("/projects/{project_id}/execution-profiles", status_code=201)
 def register_profile(project_id: UUID, data: ExecutionProfileCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    project_access(db, project_id, user, write=True)
+    project = project_access(db, project_id, user, write=True)
+    organization_member(db, project.organization_id, user, {"ORGANIZATION_ADMIN"})
     repository = db.get(ProjectRepository, data.repository_id)
     if repository is None or repository.project_id != project_id or repository.status != "ACTIVE":
         raise DomainError("REPOSITORY_ACCESS_BLOCKED", "Repository is not registered for this project", 409)

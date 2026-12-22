@@ -1,16 +1,27 @@
 """Lease-fenced creation and immutable lifecycle boundaries for repair runs."""
 from datetime import UTC, datetime
 from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.core.exceptions import DomainError
-from app.models import AgentJob, AgentRun, PromiseGateEvaluation, RepairAttempt, RepairRun
+from app.models import (
+    AgentJob,
+    AgentRun,
+    PromiseGateEvaluation,
+    RepairAttempt,
+    RepairRun,
+)
+
 
 def create_repair(db: Session, run_id: UUID, gate_id: UUID, scope: dict) -> RepairRun:
     run = db.get(AgentRun, run_id)
     gate = db.get(PromiseGateEvaluation, gate_id)
     if run is None or gate is None or gate.investigation_run_id != run.id or gate.decision != "PASSED" or gate.evaluation_type != "PRE_REPAIR":
         raise DomainError("INVALID_STATE", "A passed pre-repair authorization is required", 409)
+    if gate.result.get("authorized_scope") != scope:
+        raise DomainError("INVALID_STATE", "Scope differs from approved repair", 409)
     job = db.get(AgentJob, run.job_id)
     if job is None or run.source_revision is None or run.source_tree_hash is None:
         raise DomainError("INVALID_STATE", "Verified baseline identity is required", 409)
@@ -43,6 +54,8 @@ def record_pull_request(db: Session, repair_id: UUID, data) -> RepairRun:
     repair = db.get(RepairRun, repair_id)
     if repair is None:
         raise DomainError("NOT_FOUND", "Repair run not found", 404)
+    if repair.status != "READY_FOR_PR" or not repair.post_repair_gate_id:
+        raise DomainError("INVALID_STATE", "A passed candidate gate is required", 409)
     if repair.candidate_revision != data.candidate_revision:
         raise DomainError("CONFLICT", "Pull request candidate does not match repair candidate", 409)
     if repair.workspace_reference and repair.workspace_reference.startswith("pr:"):
@@ -71,6 +84,9 @@ def record_attempt(db: Session, repair_id: UUID, data) -> RepairAttempt:
     attempt = RepairAttempt(repair_run_id=repair.id, **fields)
     repair.repair_attempt = max(repair.repair_attempt, data.attempt_number)
     repair.status = "REPAIRING" if data.status in ("STARTED", "RUNNING") else data.status
+    if data.status in {"FAILED", "REJECTED"}:
+        repair.finished_at = datetime.now(UTC)
+        repair.final_outcome = data.error_code or data.status
     repair.candidate_revision = data.candidate_revision or repair.candidate_revision
     repair.candidate_source_tree_hash = data.candidate_source_tree_hash or repair.candidate_source_tree_hash
     db.add(attempt)

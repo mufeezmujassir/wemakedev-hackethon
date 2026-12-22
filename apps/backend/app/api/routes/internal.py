@@ -12,8 +12,8 @@ from app.models import AgentJob, AuditEvent
 from app.schemas.requests import (
     Claim,
     Completion,
-    Failure,
     Deferral,
+    Failure,
     Lease,
     Progress,
     WorkerEvent,

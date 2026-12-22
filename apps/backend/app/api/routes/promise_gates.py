@@ -5,11 +5,16 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import current_user, staff, worker
 from app.api.common import ok
+from app.api.dependencies import current_user, staff, worker
 from app.core.database import get_db
 from app.core.exceptions import DomainError
-from app.models import AgentRun, PromiseGateEvaluation, PromiseGateRequirementCheck, User
+from app.models import (
+    AgentRun,
+    PromiseGateEvaluation,
+    PromiseGateRequirementCheck,
+    User,
+)
 from app.schemas.agent_runs import RunCreate
 from app.schemas.promise_gates import CandidateEvaluation, PreRepairAuthorization
 from app.services import agent_runs

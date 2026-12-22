@@ -1,9 +1,13 @@
 """Durable, append-only records for authorized repair attempts."""
 from __future__ import annotations
+
 from uuid import UUID, uuid4
-from sqlalchemy import ForeignKey, Index, Integer, JSON, String, Text, Uuid
+
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.models.entities import Base, TimestampMixin, UTCDateTime
+
 
 class RepairRun(TimestampMixin, Base):
     __tablename__ = "repair_runs"

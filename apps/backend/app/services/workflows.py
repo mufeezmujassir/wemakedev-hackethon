@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import DomainError
 from app.models import (
+    AgentExecutionStep,
     AgentJob,
+    AgentRun,
     AuditEvent,
     Requirement,
     TestCase,
@@ -130,7 +132,13 @@ def propose_requirement(db, data, user, *, previous=None):
             raise DomainError("INVALID_SOURCE", "Source ticket not found in requirement tenant", 404)
     if previous is None and work_items.requirement_by_key(db, data.requirement_key):
         raise DomainError("CONFLICT", "Requirement key already exists", 409)
-    if previous and (data.requirement_key != previous.requirement_key or data.tenant_id != previous.tenant_id or data.scope != previous.scope):
+    if data.project_id:
+        from app.services.commercial import project_access
+        project = project_access(db, data.project_id, user)
+        if data.organization_id and data.organization_id != project.organization_id:
+            raise DomainError("INVALID_SCOPE", "Project ownership mismatch", 400)
+        data.organization_id = project.organization_id
+    if previous and (data.project_id != previous.project_id or data.organization_id != previous.organization_id or data.requirement_key != previous.requirement_key or data.tenant_id != previous.tenant_id or data.scope != previous.scope):
         raise DomainError("INVALID_VERSION", "Requirement identity cannot change", 409)
     version = work_items.latest_requirement_version(db, data.requirement_key) + 1
     item = Requirement(**data.model_dump(), created_by=user.id, version=version,
@@ -223,7 +231,7 @@ def update_job(db, job_id, data, action):
     elif action == "defer":
         from datetime import datetime
         try:
-            scheduled_at = datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00"))
+            scheduled_at = datetime.fromisoformat(data.scheduled_at)
         except ValueError as exc:
             raise DomainError("INVALID_PAYLOAD", "Valid scheduled_at required", 400) from exc
         if scheduled_at <= instant:
@@ -242,6 +250,22 @@ def update_job(db, job_id, data, action):
     if result.rowcount != 1:
         db.rollback()
         raise DomainError("STALE_LEASE", "Current valid lease required", 409)
+    if action == "fail" and job.ticket.status in ("TRIAGING", "INVESTIGATING"):
+        job.ticket.status = "ESCALATED"
+    if action in {"fail", "defer"}:
+        runs = db.query(AgentRun).filter(
+            AgentRun.job_id == job_id, AgentRun.lease_token == data.lease_token,
+            AgentRun.status.in_(("PENDING", "RUNNING")),
+        ).all()
+        for run in runs:
+            run.status = "FAILED" if action == "fail" else "INTERRUPTED"
+            run.finished_at = instant
+            run.error_code = data.error_code
+            if action == "fail":
+                run.current_stage = "FINISHED"
+            db.execute(update(AgentExecutionStep).where(
+                AgentExecutionStep.run_id == run.id, AgentExecutionStep.status == "RUNNING"
+            ).values(status=run.status, finished_at=instant))
     db.refresh(job)
     audit(db, event, job, ticket_id=job.ticket_id, job_id=job.id)
     db.commit()

@@ -174,3 +174,43 @@ test("job context read is fenced by worker and lease headers", async () => {
   });
   expect((await new BackendClient(config, transport as typeof fetch).context(claim)).ticket.id).toBe(claim.ticket_id);
 });
+
+test("context, transport and schema failures remain distinct", () => {
+  expect(classifyProviderError({status: 413}).kind).toBe("CONTEXT_TOO_LARGE");
+  expect(classifyProviderError({code: "EAI_AGAIN"}).kind).toBe("TEMPORARY_OUTAGE");
+  expect(classifyProviderError(new Error("invalid JSON schema")).kind).toBe("INVALID_OUTPUT");
+  expect(loadConfig(baseEnv).allowIsolatedRepair).toBe(false);
+});
+
+test("registered GitHub checkout requires matching origin, branch and clean files", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const root = await fixture();
+  const repo = join(root, "billing");
+  await mkdir(join(repo, "tests"), { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args]);
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://github.com/example/billing.git");
+  await writeFile(join(repo, "tests", "total.test.js"), "import 'node:test';");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture");
+  const config = { ...loadConfig(baseEnv), workspaceRoot: root, projectRoot: root };
+  const context = {
+    project: { id: uuid(), execution_policy: "BUG_FIX_ONLY" },
+    repository: { id: uuid(), provider: "GITHUB", repository_url: "https://github.com/example/billing",
+      workspace_reference: "billing", default_branch: "main", status: "ACTIVE" },
+    execution_profile: { id: uuid(), profile_version: 1, runner_type: "NPM_TEST" as const,
+      executable_reference: "node", working_directory: "billing", approved_test_roots: ["tests"],
+      allowed_source_roots: ["src"], protected_paths: ["tests"], timeout_seconds: 15, output_limit_bytes: 4000, status: "ACTIVE" },
+  };
+  const runtime = await resolveProjectRuntime(config, context);
+  expect(runtime.allowedTests).toEqual(["tests/total.test.js"]);
+  expect((await runApprovedTest(runtime, runtime.allowedTests[0])).exit_code).toBe(0);
+  context.repository.repository_url = "https://github.com/example/other";
+  await expect(resolveProjectRuntime(config, context)).rejects.toThrow("GitHub checkout");
+  context.repository.repository_url = "https://github.com/example/billing";
+  context.repository.default_branch = "other";
+  await expect(resolveProjectRuntime(config, context)).rejects.toThrow("GitHub checkout");
+  context.repository.default_branch = "main";
+  await writeFile(join(repo, "unexpected"), "dirty");
+  await expect(resolveProjectRuntime(config, context)).rejects.toThrow("GitHub checkout");
+}, 15000);
