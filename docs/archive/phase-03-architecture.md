@@ -34,7 +34,7 @@ The source tree for the proposed MiniERP target is not present: `examples/minier
 
 ## Phase 03 not yet implemented
 
-No Tirion dispatch or repair write path, candidate patch/branch representation, independent candidate verifier, cross-customer candidate regression implementation, Sonar-result-to-candidate evidence binding, or human PR workflow is present. These are architecture targets, not existing features. See [Agent workflow](AGENT_WORKFLOW.md), [Agent tools](AGENT_TOOLS.md), and [Phase 03 verification](PHASE_03_VERIFICATION.md).
+No Tirion dispatch or repair write path, candidate patch/branch representation, independent candidate verifier, cross-customer candidate regression implementation, Sonar-result-to-candidate evidence binding, or human PR workflow is present. These are architecture targets, not existing features. See [Agent workflow](../AGENT_WORKFLOW.md), [Agent tools](../AGENT_TOOLS.md), and [Phase 03 verification](phase-03-verification.md).
 
 ## Local environment
 
@@ -44,9 +44,9 @@ The target repo default is `examples/minierp`, which is currently missing. Do no
 
 ## Related documentation
 
-- [Existing architecture](ARCHITECTURE.md)
-- [Implementation plan](IMPLEMENTATION_PLAN.md)
-- [Agent workflow](AGENT_WORKFLOW.md)
-- [Agent tools](AGENT_TOOLS.md)
-- [Phase 03 verification](PHASE_03_VERIFICATION.md)
-- [Security](SECURITY.md)
+- [Existing architecture](../ARCHITECTURE.md)
+- [Implementation plan](../IMPLEMENTATION_PLAN.md)
+- [Agent workflow](../AGENT_WORKFLOW.md)
+- [Agent tools](../AGENT_TOOLS.md)
+- [Phase 03 verification](phase-03-verification.md)
+- [Security](../SECURITY.md)

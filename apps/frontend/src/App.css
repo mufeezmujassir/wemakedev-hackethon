@@ -155,8 +155,16 @@ time {
   font-weight: 650;
 }
 .brand-mark {
-  background: linear-gradient(135deg, #9282ff, #5443df);
-  color: white;
+  background: transparent;
+}
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.login-card .brand-mark {
+  width: 48px;
+  height: 48px;
 }
 .workspace {
   border: 1px solid var(--line);
@@ -646,6 +654,61 @@ textarea {
   background: var(--accent);
   border-color: var(--accent);
 }
+.flowing .tile {
+  position: relative;
+}
+.flowing .tile::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-radius: 13px;
+  animation: spin 1s linear infinite;
+}
+.live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-weight: 600;
+}
+.live-indicator > span {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 45%, transparent);
+  animation: live-pulse 1.6s ease-out infinite;
+}
+.workflow-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 20px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 45%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--red) 9%, var(--panel));
+  color: var(--red);
+}
+.workflow-warning div {
+  display: grid;
+  gap: 2px;
+}
+.workflow-warning span {
+  color: var(--muted);
+  font-size: 12px;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes live-pulse {
+  70%, 100% { box-shadow: 0 0 0 7px transparent; }
+}
 @keyframes travel {
   to {
     stroke-dashoffset: -18;
@@ -656,6 +719,10 @@ textarea {
 .customer-directory .record { grid-template-columns: minmax(170px, 1.5fr) minmax(80px, .7fr) minmax(160px, 1.4fr) auto; align-items: center; }.customer-directory .record-actions { justify-content: flex-end; flex-wrap: wrap; }.customer-directory .record > span { min-width: 0; overflow-wrap: anywhere; }.customer-directory .labels { grid-template-columns: minmax(170px, 1.5fr) minmax(80px, .7fr) minmax(160px, 1.4fr) auto; }.customer-directory .record-actions button, .customer-directory .action-link { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .flowing .edge path {
+    animation: none;
+  }
+  .flowing .tile::after,
+  .live-indicator > span {
     animation: none;
   }
 }

@@ -8,7 +8,7 @@ React presents organization, project and support records. FastAPI and SQLite own
 
 The demonstrated result is an interrupted synthetic discount request that resumed in Omega and finished with FEATURE_NOT_AUTHORIZED and zero repairs. The invoice baseline still returns 3700 against 9600. Genuine repair and candidate quality verification remain outstanding. Commercial applications include multi-customer ERP and managed maintenance teams.
 
-[Public GitHub repository](https://github.com/mufeezmujassir/wemakedev-hackethon) · [SonarCloud](https://sonarcloud.io/project/overview?id=mufeezmujassir_wemakedev-hackethon) · [Installation](FINAL_RUN_GUIDE.md) · [Results](FINAL_VERIFICATION_REPORT.md) · [Recording](DEMO_RECORDING_GUIDE.md)
+[Public GitHub repository](https://github.com/mufeezmujassir/wemakedev-hackethon) · [SonarCloud](https://sonarcloud.io/project/overview?id=mufeezmujassir_wemakedev-hackethon) · [Installation](windows-run-guide.md) · [Results](archive/final-verification-report.md) · [Recording](demo-recording-guide.md)
 
 ## Submission review
 

@@ -201,7 +201,7 @@ function Login({ onLogin, expired = false }: { onLogin: (token: string) => void;
     <div className="login-screen">
       <form className="login-card" onSubmit={submit}>
         <div className="brand-mark">
-          <GitBranch />
+          <img src="/promisegate-logo.png" alt="PromiseGate AI" />
         </div>
         <h1>Sign in to PromiseGate</h1>
         <p>
@@ -359,7 +359,7 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
       <aside className={mobile ? 'sidebar open' : 'sidebar'}>
         <div className="brand">
           <div className="brand-mark">
-            <GitBranch />
+            <img src="/promisegate-logo.png" alt="" />
           </div>
           PromiseGate <small>AI</small>
           <button
@@ -691,7 +691,7 @@ function WorkflowMonitor({
           <h2>{ticket?.title ?? 'Ticket workflow'}</h2>
           <small>
             {ticket?.status}{' '}
-            {runs.error ? 'Refresh failed' : 'Auto-refresh every 3 seconds'}
+            {runs.error ? 'Refresh failed' : <span className="live-indicator"><span aria-hidden="true" />Live · refreshes every 3 seconds</span>}
           </small>
         </div>
         {Boolean(runs.data?.length) && (
@@ -709,6 +709,15 @@ function WorkflowMonitor({
           </select>
         )}
       </div>
+      {!runs.loading && !runs.error && ticket?.status === 'RECEIVED' && !runs.data?.length && (
+        <div className="workflow-warning" role="alert">
+          <CircleAlert size={17} />
+          <div>
+            <strong>WORKFLOW_NOT_STARTED</strong>
+            <span>No agent run is attached to this ticket. Check that the ticket is assigned to an active project and that its project worker is running.</span>
+          </div>
+        </div>
+      )}
       {picked && !run && !runs.error && (
         <p>Selected run unavailable. Choose another run.</p>
       )}
@@ -749,6 +758,9 @@ function RepairReview({
 }) {
   const [id, setId] = useState('')
   const selected = repairs.data?.find((r) => r.id === id) ?? repairs.data?.[0]
+  const pullRequest = /^pr:\d+:(https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/pull\/\d+)$/.exec(
+    selected?.workspace_reference ?? '',
+  )?.[1]
   return (
     <section className="review-layout">
       <div className="panel">
@@ -784,8 +796,14 @@ function RepairReview({
               <dd>{selected.candidate_revision ?? 'Not recorded'}</dd>
               <dt>Source tree hash</dt>
               <dd>{selected.candidate_source_tree_hash ?? 'Not recorded'}</dd>
-              <dt>Workspace</dt>
-              <dd>{selected.workspace_reference ?? 'Not recorded'}</dd>
+              <dt>{pullRequest ? 'GitHub review' : 'Workspace'}</dt>
+              <dd>
+                {pullRequest ? (
+                  <a href={pullRequest} target="_blank" rel="noopener noreferrer">
+                    Open pull request
+                  </a>
+                ) : selected.workspace_reference ?? 'Not recorded'}
+              </dd>
               <dt>Related gates</dt>
               <dd>
                 {gates.data?.filter(
@@ -1411,6 +1429,13 @@ function ManagementPage({
       onCreated()
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Customer action failed') }
   }
+  const approveRequirement = async (id: string) => {
+    try {
+      await postJson(`/requirements/${id}/approve`, { notes: 'Approved by an administrator for the reviewed workflow.' })
+      setMessage('Requirement approved and activated.')
+      onCreated()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Requirement approval failed') }
+  }
   return (
     <section className={`panel directory ${customers ? 'customer-directory' : ''}`}>
       <div className="tools">
@@ -1534,6 +1559,7 @@ function ManagementPage({
           <div key={r.id} className="record">
             {content}
             {customers && <div className="record-actions"><EditCustomerDialog id={r.id} kind={r.kind} title={r.title} detail={r.detail} onSaved={onCreated} /><button type="button" onClick={() => customerAction(r.id, r.kind, r.status === 'ACTIVE' ? 'deactivate' : 'activate')}>{r.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</button><button type="button" className="danger-action" onClick={() => customerAction(r.id, r.kind, 'delete')}>Archive</button></div>}
+            {section === 'Requirements' && role === 'ADMIN' && r.status === 'PROPOSED' && <div className="record-actions"><button type="button" onClick={() => void approveRequirement(r.id)}>Approve requirement</button></div>}
           </div>
         )
       })}

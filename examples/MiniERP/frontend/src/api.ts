@@ -14,6 +14,8 @@ function endpoint(path: string): URL {
   }
   const match = /^\/api\/v1\/inventory\/([a-f0-9-]{36})\/adjust$/i.exec(path)
   if (match) return new URL('/api/v1/inventory/' + encodeURIComponent(match[1]) + '/adjust', base)
+  const invoiceMatch = /^\/api\/v1\/orders\/([a-f0-9-]{36})\/invoice$/i.exec(path)
+  if (invoiceMatch) return new URL('/api/v1/orders/' + encodeURIComponent(invoiceMatch[1]) + '/invoice', base)
   throw new Error('Unsupported MiniERP endpoint')
 }
 
