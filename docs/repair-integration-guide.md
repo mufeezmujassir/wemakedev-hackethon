@@ -31,6 +31,13 @@ Set-Location D:\promisegate-ai
 $env:PROMISEGATE_GITHUB_TOKEN = gh auth token
 $env:REPAIR_SONAR_TOKEN = (Get-Content .env | Select-String '^SONAR_TOKEN=').Line.Split('=',2)[1]
 .\.venv\Scripts\python.exe scripts/repair_worker.py --project <BILLING_PROJECT_UUID> --repo mufeezmujassir/promisegate-billing-demo --sonar-org mufeezmujassir --sonar-project mufeezmujassir_promisegate-billing-demo-candidates --publish-draft
+
+For an explicitly approved MiniERP repair project, use the same bounded worker with
+`--target minierp` and a connected private GitHub repository:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/repair_worker.py --target minierp --project <MINIERP_PROJECT_UUID> --repo <OWNER/MINIERP_REPO> --sonar-org <SONAR_ORG> --sonar-project <MINIERP_SONAR_PROJECT-candidates> --publish-draft
+```
 ~~~
 
 The worker requires Tirion's stored openrouter credential and uses z-ai/glm-5.3:free. It enables Tirion's required Windows sandbox, allows only the registered checkout, and publishes a draft PR only after the target test, protected tests, SonarCloud and the post-repair Promise Gate all pass. It never merges or deploys.
