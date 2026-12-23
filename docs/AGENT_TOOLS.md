@@ -32,4 +32,4 @@ A future repair dispatch should accept a structured evidence packet, use an allo
 - Tie evidence to the source revision and preserve exit status and infrastructure-failure distinctions.
 - Require explicit human approval before any future external side effect; annotations or a generated approval tool alone do not enforce approval.
 
-For implementation details see [the worker README](../apps/omega-worker/README.md), [workflow](AGENT_WORKFLOW.md), and [Phase 03 architecture](PHASE_03_ARCHITECTURE.md).
+For implementation details see [the worker README](../apps/omega-worker/README.md), [workflow](AGENT_WORKFLOW.md), and [Phase 03 architecture](archive/phase-03-architecture.md).

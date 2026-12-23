@@ -85,4 +85,4 @@ The retry path is `POST /api/v1/agent-runs/jobs/{job_id}/retry`, restricted to a
 
 Final checks after the replay changes: backend **21 passed**, Omega worker **10 passed**, worker typecheck **passed**. The four benchmark defects were left unchanged.
 
-Phase 04 was not started. Phase 03D added bounded provider classification, cooldown and retry-pending deferral without changing the historical jobs or checkpoints; see `docs/PHASE_03D.md`.
+Phase 04 was not started. Phase 03D added bounded provider classification, cooldown and retry-pending deferral without changing the historical jobs or checkpoints; see `docs/archive/phase-03d.md`.

@@ -25,7 +25,17 @@ class PromiseGateClient:
         if response.status_code >= 500:
             raise MiniERPError("PromiseGate support service is unavailable")
         if response.status_code >= 400:
-            raise MiniERPError("PromiseGate support request was rejected")
+            try:
+                payload = response.json()
+                detail = payload.get("detail") or payload.get("message")
+                if isinstance(detail, dict):
+                    detail = detail.get("message") or detail.get("code")
+                if not detail and isinstance(payload.get("error"), dict):
+                    detail = payload["error"].get("message") or payload["error"].get("code")
+            except ValueError:
+                detail = None
+            suffix = f": {detail}" if detail else ""
+            raise MiniERPError(f"PromiseGate support request rejected ({response.status_code}){suffix}")
         return response.json()
 
     def tenant_id(self, tenant_code: str) -> str:

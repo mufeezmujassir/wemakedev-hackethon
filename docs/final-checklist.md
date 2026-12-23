@@ -23,4 +23,4 @@
 - [ ] Collect six hours of actual activity and review the morning summary.
 - [ ] Publish only reviewed changes and redacted evidence. Record the three-minute video and complete feedback and submission.
 
-See [measured outcomes and ownership](FINAL_VERIFICATION_REPORT.md).
+See [measured outcomes and ownership](archive/final-verification-report.md).

@@ -20,7 +20,7 @@ The separate private repository [promisegate-billing-demo](https://github.com/mu
 - The invalid loyalty-discount ticket was classified FEATURE_NOT_AUTHORIZED and created no repair.
 - The scanner engine and JRE were downloaded and checksum-verified. The candidate scanner still stalled while downloading SonarCloud plugins in this environment, so no candidate Sonar result or draft repair PR is claimed.
 
-The complete operator procedure and paste-ready tickets are in [REPAIR_INTEGRATION_GUIDE.md](REPAIR_INTEGRATION_GUIDE.md).
+The complete operator procedure and paste-ready tickets are in [repair-integration-guide.md](../repair-integration-guide.md).
 
 **Submission blocked.** Local prototype verified through feature rejection and checkpoint recovery. No Tirion repair, candidate analysis, remote branch, PR, deployment or six-hour run was produced. All three MiniERP benchmark defects and their assertions are unchanged.
 
@@ -117,7 +117,7 @@ Local configuration resolved OpenRouter, openrouter/free and openrouter:openrout
 | No full SaaS isolation proof | Engineering must verify unscoped legacy records, organization-only requirements, platform-wide users/tenants, runner trust, protected-path hashes, replay windows and semantic feature changes. A process flag is not VM isolation | Blocks production |
 | Interrupted repair recovery across workspace creation and candidate evaluation remains unverified | The worker records TESTING after diff validation and REJECTED for invalid diffs. Reconcile every crash window with live tests before enabling unattended edits. Do not equate process exit 0 with a passed candidate | Blocks autonomous repair readiness |
 
-See [runbook](FINAL_RUN_GUIDE.md), [commercial review](COMMERCIAL_READINESS.md) and [submission](HACKATHON_SUBMISSION.md).
+See [runbook](../windows-run-guide.md), [commercial review](../COMMERCIAL_READINESS.md) and [submission](../hackathon-submission.md).
 
 ## Files changed
 
