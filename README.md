@@ -2,9 +2,60 @@
 
 **Fix the bug. Keep every promise.** PromiseGate AI is a customer-aware software quality engineering project: it accepts support tickets, manages versioned requirements and test cases, and provides backend workflow/job APIs intended to support safe repair investigations.
 
+## What the agents do
+
+PromiseGate uses a bounded, evidence-first agent workflow:
+
+1. A customer submits a synthetic support ticket through MiniERP or the PromiseGate portal.
+2. The backend creates a durable job and records the ticket, requirements, and execution checkpoint.
+3. Omega loads the approved project context, triages the request, reproduces the reported behavior, and records evidence.
+4. The Customer Promise Gate checks that the request is an authorized bug fix with an active requirement.
+5. For an approved repair run, Omega delegates source changes to Sonar Tirion in the configured checkout.
+6. The worker runs the approved tests and quality checks, records the outcome, and can publish a draft GitHub PR for human review.
+
+The agents never merge or deploy automatically. Feature requests, missing requirements, project mismatches, failed gates, and unavailable providers are recorded as bounded outcomes rather than fabricated success.
+
+## AI tools used
+
+Besides Sonar Tirion, this project uses:
+
+- **Future AGI Omega** — the durable workflow/orchestration worker that claims jobs, maintains checkpoints, calls tools, and records agent evidence.
+- **OpenRouter** — the approved model gateway used by the demonstration worker. The configured free model is `z-ai/glm-5.3:free`.
+
+No other AI provider is required by the repository. GitHub, SonarQube Cloud, pytest, Vitest, and Playwright are engineering/integration tools rather than AI agents.
+
+## Running the agents
+
+Start the isolated synthetic services first:
+
+```powershell
+Set-Location D:\promisegate-ai
+$env:PROMISEGATE_SEED_PASSWORD = "YourLocalDemoPassword123!"
+.venv\Scripts\python.exe scripts\demo.py
+```
+
+Use `scripts/demo.py --watch` for an investigation-only MiniERP workflow. It creates and displays agent runs but does not modify source code.
+
+For an approved repair project, set the GitHub and Sonar tokens in the same PowerShell session, then run the bounded worker:
+
+```powershell
+$env:PROMISEGATE_GITHUB_TOKEN = (gh auth token)
+$env:REPAIR_SONAR_TOKEN = ((Get-Content .env | Select-String '^SONAR_TOKEN=').Line.Split('=', 2)[1])
+
+.venv\Scripts\python.exe scripts\repair_worker.py `
+  --target minierp `
+  --project <MINIERP_PROJECT_UUID> `
+  --repo <OWNER/MINIERP_REPO> `
+  --sonar-org <SONAR_ORG> `
+  --sonar-project <MINIERP_SONAR_PROJECT-candidates> `
+  --publish-draft
+```
+
+Use `--target billing` for the separate synthetic Node Billing project. Replace every angle-bracket placeholder before running a command; PowerShell treats `<` and `>` as operators. Keep the worker terminal open and monitor the run in **Agent workflows** at `http://127.0.0.1:15173`.
+
 ## Current implementation status
 
-Start with the [Windows run guide](docs/windows-run-guide.md) and [verification matrix](docs/archive/final-verification-report.md). Run `scripts/demo.py --watch` with the guide’s setup to investigate new synthetic tickets using the free OpenRouter model. A browser-submitted invoice ticket reproduced the incorrect total and passed independent verification and the pre-repair Customer Promise Gate. No repair ran. A synthetic feature ticket resumed through Omega and was rejected by policy. The three intentional MiniERP defects are preserved. Administrators can register multiple projects and approve profiles for managed checkouts. Live Tirion repair, candidate quality verification, publication and a qualifying overnight run remain outstanding. The last checked main quality gate failed.
+Start with the [Windows run guide](docs/windows-run-guide.md) and [verification archive](docs/archive/final-verification-report.md). Run `scripts/demo.py --watch` with the guide’s setup to investigate new synthetic tickets using the free OpenRouter model. A browser-submitted invoice ticket reproduced the incorrect total and passed independent verification and the pre-repair Customer Promise Gate. No repair ran. A synthetic feature ticket resumed through Omega and was rejected by policy. The three intentional MiniERP defects are preserved. Administrators can register multiple projects and approve profiles for managed checkouts. A bounded MiniERP Tirion repair entry point is available, but live repair, candidate quality verification, publication and a qualifying overnight run remain environment-dependent and must be verified per run. The last checked main quality gate failed.
 
 The isolated synthetic Tirion and draft-PR demonstration is documented in [repair-integration-guide.md](docs/repair-integration-guide.md). It uses a separate private billing repository and never dispatches repairs to MiniERP.
 
